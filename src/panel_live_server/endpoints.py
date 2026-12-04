@@ -548,9 +548,9 @@ class SnippetEditEndpoint(RequestHandler):
 
 _EVALUATE_WORKERS = 4
 _EVALUATE_POOL = ThreadPoolExecutor(max_workers=_EVALUATE_WORKERS, thread_name_prefix="pls-evaluate")
-# Submitted and not yet finished. A thread cannot be stopped, so an evaluation that
-# timed out stays here, holding its worker, until its code ends by itself.
-_evaluations: set[Future] = set()
+# Evaluations that timed out but are still running. A thread cannot be stopped, so
+# each one holds its worker until its code ends by itself.
+_stuck: set[Future] = set()
 _capture = threading.local()
 
 
@@ -576,10 +576,10 @@ class _ThreadStreams:
         return getattr(self._fallback, name)
 
 
-def _busy_workers() -> int:
-    """How many workers are still running code, timed-out evaluations included."""
-    _evaluations.difference_update([f for f in _evaluations if f.done()])
-    return len(_evaluations)
+def _stuck_workers() -> int:
+    """How many workers are held by evaluations that timed out and are still running."""
+    _stuck.difference_update([f for f in _stuck if f.done()])
+    return len(_stuck)
 
 
 def _install_thread_streams() -> None:
@@ -679,7 +679,7 @@ class EvaluateEndpoint(RequestHandler):
             self.write({"error": "SyntaxError", "message": syntax_error})
             return
 
-        if _busy_workers() >= _EVALUATE_WORKERS:
+        if _stuck_workers() >= _EVALUATE_WORKERS:
             # Queued behind stuck code it would only time out unstarted; say why now instead.
             self.set_status(200)
             self.set_header("Content-Type", "application/json")
@@ -701,7 +701,6 @@ class EvaluateEndpoint(RequestHandler):
         buffer = io.StringIO()
         timeout = get_config().evaluate_timeout_s
         future = _EVALUATE_POOL.submit(_evaluate, code, buffer)
-        _evaluations.add(future)
         try:
             # shield: on timeout, wait_for would otherwise try to cancel the future; whether it
             # started decides what the reply says.
@@ -716,6 +715,7 @@ class EvaluateEndpoint(RequestHandler):
             else:
                 # A thread cannot be killed, so the code keeps running; what matters
                 # is that the server, and the agent waiting on it, do not.
+                _stuck.add(future)
                 message = (
                     f"TimeoutError: still running after {timeout:g} s. The code keeps running in the "
                     f"background and holds one of {_EVALUATE_WORKERS} evaluation workers until it ends. "

@@ -282,7 +282,8 @@ def check_packages(code: str) -> str | None:
             continue
         if importlib.util.find_spec(import_name) is None:
             # Local source the code makes importable itself, e.g. sys.path.insert(0, "repo/src")
-            if added_paths and importlib.machinery.PathFinder.find_spec(import_name, added_paths) is not None:
+            # PathFinder searches only the folders given, so an empty list finds nothing
+            if importlib.machinery.PathFinder.find_spec(import_name, added_paths) is not None:
                 continue
             package_name = IMPORT_TO_PACKAGE.get(import_name, import_name)
             return (

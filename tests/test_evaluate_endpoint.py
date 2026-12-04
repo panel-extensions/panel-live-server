@@ -147,7 +147,7 @@ class TestEvaluateDoesNotBlockTheServer(AsyncHTTPTestCase):
         with (
             mock.patch.object(endpoints, "_EVALUATE_POOL", pool),
             mock.patch.object(endpoints, "_EVALUATE_WORKERS", 1),
-            mock.patch.object(endpoints, "_evaluations", set()),
+            mock.patch.object(endpoints, "_stuck", set()),
         ):
             stuck = json.loads(self.io_loop.run_sync(lambda: self._post("import time\ntime.sleep(1.5)"), timeout=5).body)
             refused = json.loads(self.io_loop.run_sync(lambda: self._post("1 + 1"), timeout=5).body)
@@ -155,3 +155,22 @@ class TestEvaluateDoesNotBlockTheServer(AsyncHTTPTestCase):
         assert stuck["error"].startswith("TimeoutError: still running")
         assert refused["error"].startswith("BusyError")
         assert "Restart the display server" in refused["error"]
+
+    def test_busy_workers_queue_rather_than_refuse(self) -> None:
+        """Workers busy with code that has not timed out are not stuck: a new call waits for one instead."""
+        pool = ThreadPoolExecutor(max_workers=1)
+        with (
+            mock.patch.object(endpoints, "_EVALUATE_POOL", pool),
+            mock.patch.object(endpoints, "_EVALUATE_WORKERS", 1),
+            mock.patch.object(endpoints, "_stuck", set()),
+        ):
+
+            async def both():
+                first = self._post("import time\ntime.sleep(0.2)\n'first'")
+                second = self._post("'second'")
+                return await first, await second
+
+            first, second = (json.loads(r.body) for r in self.io_loop.run_sync(both, timeout=5))
+        pool.shutdown(wait=True)
+        assert (first["error"], first["result"]) == ("", "'first'")
+        assert (second["error"], second["result"]) == ("", "'second'")
