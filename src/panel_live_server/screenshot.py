@@ -176,21 +176,38 @@ _DRAG_STEPS = 12
 #: descends into shadow roots for the same reason ``_CONTROL_SELECTOR`` needs a
 #: Playwright locator. Returns the element itself, so the caller can both
 #: measure it and set its ``scrollTop``.
+#:
+#: Only an element at least half the window tall and a third of it wide can
+#: stand in for the page: a small scrolling list or table is part of the page,
+#: not the page. And when two such panes sit side by side — a chat beside a
+#: document viewer in a full-window app — each scrolls on its own and the page
+#: itself does not, so the document is returned and the page counts as one
+#: screen. A template's narrow sidebar is under a third of the width, so a
+#: template's main area is still found.
 _SCROLLER_JS = """() => {
     const root = document.scrollingElement || document.documentElement;
-    let best = root;
-    let hidden = root.scrollHeight - root.clientHeight;
+    const panes = [];
     const visit = (node) => {
         for (const el of node.querySelectorAll('*')) {
             const overflowY = getComputedStyle(el).overflowY;
             if (overflowY === 'auto' || overflowY === 'scroll') {
-                const overflow = el.scrollHeight - el.clientHeight;
-                if (overflow > hidden) { best = el; hidden = overflow; }
+                const box = el.getBoundingClientRect();
+                if (box.height >= innerHeight / 2 && box.width >= innerWidth / 3) panes.push({el, box});
             }
             if (el.shadowRoot) visit(el.shadowRoot);
         }
     };
     visit(document);
+    const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+    const outer = panes.filter((p, i) => !panes.some((q, j) => j !== i && inside(p.box, q.box) && (!inside(q.box, p.box) || j < i)));
+    const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1;
+    if (outer.some(p => outer.some(q => q !== p && apart(p.box, q.box)))) return root;
+    let best = root;
+    let hidden = root.scrollHeight - root.clientHeight;
+    for (const {el} of panes) {
+        const overflow = el.scrollHeight - el.clientHeight;
+        if (overflow > hidden) { best = el; hidden = overflow; }
+    }
     return best;
 }"""
 
