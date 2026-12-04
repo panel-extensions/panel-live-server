@@ -26,8 +26,10 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import sys
 from collections import OrderedDict
-from threading import Lock
+from contextlib import contextmanager
+from threading import Lock, local
 
 from panel_live_server.config import get_config
 
@@ -158,3 +160,45 @@ def render(payload: dict[str, str]) -> str:
     if payload.get("console"):
         sections.append(f"browser console:\n{payload['console']}")
     return "\n\n".join(sections)
+
+
+_capture = local()
+_stream_lock = Lock()
+
+
+class _ThreadStreams:
+    """``sys.stdout``/``sys.stderr`` stand-in that sends each evaluation's writes to its own buffer.
+
+    ``contextlib.redirect_stdout`` swaps the process-wide stream, which is only
+    safe while one thing runs at a time. Evaluations now run on worker threads,
+    and one that times out keeps running, so a swapped stream would swallow the
+    server's own output, or another evaluation's, for as long as it lived.
+    """
+
+    def __init__(self, fallback):
+        self._fallback = fallback
+
+    def write(self, text):
+        return (getattr(_capture, "buffer", None) or self._fallback).write(text)
+
+    def flush(self):
+        (getattr(_capture, "buffer", None) or self._fallback).flush()
+
+    def __getattr__(self, name):
+        return getattr(self._fallback, name)
+
+
+@contextmanager
+def capture_output(buffer):
+    """Capture stdout and stderr for this thread while other threads keep their own output."""
+    with _stream_lock:
+        if not isinstance(sys.stdout, _ThreadStreams):
+            sys.stdout = _ThreadStreams(sys.stdout)
+        if not isinstance(sys.stderr, _ThreadStreams):
+            sys.stderr = _ThreadStreams(sys.stderr)
+    previous = getattr(_capture, "buffer", None)
+    _capture.buffer = buffer
+    try:
+        yield
+    finally:
+        _capture.buffer = previous

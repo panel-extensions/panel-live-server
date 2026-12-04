@@ -626,6 +626,10 @@ async def evaluate(code: str, ctx: Context | None = None) -> str:
     Nothing here reaches the user: no feed entry, no chat message, no stored
     snippet. It is yours to use as freely as you need.
 
+    It is not a general shell. For git, running tests, linting or editing
+    files, use your client's own shell or file tools. Each call is a round
+    trip, so put related checks in one snippet instead of making many calls.
+
     Typical uses:
         · check an API             → `hv.opts.Points(autohide_toolbar=True)`
         · inspect a rendered model → `hv.render(plot).x_range.start`

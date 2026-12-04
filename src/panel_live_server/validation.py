@@ -11,9 +11,11 @@ Runtime execution (Layer 5) lives in ``utils.validate_code``.
 """
 
 import ast
+import importlib.machinery
 import importlib.util
 import json
 import logging
+import os
 import subprocess
 import sys
 
@@ -88,6 +90,26 @@ BLOCKED_IMPORTS: frozenset[str] = frozenset(
     }
 )
 
+# Comma-separated module names removed from BLOCKED_IMPORTS, e.g.
+# ``PANEL_LIVE_SERVER_ALLOW_IMPORTS=subprocess``. Opt-in for trusted local use.
+# The list keeps snippets tidy rather than sandboxing them: ``importlib`` or
+# ``__import__`` reach any module whatever it says.
+ALLOW_IMPORTS_ENV = "PANEL_LIVE_SERVER_ALLOW_IMPORTS"
+
+
+def blocked_imports() -> frozenset[str]:
+    """Return BLOCKED_IMPORTS minus any modules allowed via the env var.
+
+    Read at call time so the setting can change without a restart.
+
+    Examples
+    --------
+    >>> "pickle" in blocked_imports()
+    True
+    """
+    allowed = {m.strip() for m in os.environ.get(ALLOW_IMPORTS_ENV, "").split(",") if m.strip()}
+    return BLOCKED_IMPORTS - allowed
+
 
 def ast_check(code: str) -> str | None:
     r"""Return an error string if *code* has a syntax error, else ``None``.
@@ -141,17 +163,18 @@ def ruff_check(code: str) -> None:
     SecurityError: ...
     """
     # --- AST blocked-import scan (always runs, no ruff dependency) -----------
+    blocked = blocked_imports()
     try:
         tree = ast.parse(code)
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".")[0]
-                    if top in BLOCKED_IMPORTS:
+                    if top in blocked:
                         raise SecurityError(f"line {node.lineno}: import '{alias.name}' is not allowed in visualization code.")
             elif isinstance(node, ast.ImportFrom) and node.module:
                 top = node.module.split(".")[0]
-                if top in BLOCKED_IMPORTS:
+                if top in blocked:
                     raise SecurityError(f"line {node.lineno}: 'from {node.module} import ...' is not allowed in visualization code.")
     except SecurityError:
         raise
@@ -214,8 +237,10 @@ def check_packages(code: str) -> str | None:
     r"""Check that all packages imported by *code* are installed.
 
     Parses imports via AST and calls ``importlib.util.find_spec()`` for each
-    top-level module name. Stdlib modules are skipped. Returns an error string
-    for the first missing package, or ``None`` if everything is available.
+    top-level module name. Stdlib modules are skipped, and so are modules found
+    in folders the code itself adds with ``sys.path.insert``/``append`` (local
+    source). Returns an error string for the first missing package, or ``None``
+    if everything is available.
 
     Parameters
     ----------
@@ -251,20 +276,49 @@ def check_packages(code: str) -> str | None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             top_level.add(node.module.split(".")[0])
 
+    added_paths = _sys_path_additions(tree)
     for import_name in sorted(top_level):
         if import_name in stdlib:
             continue
         if importlib.util.find_spec(import_name) is None:
+            # Local source the code makes importable itself, e.g. sys.path.insert(0, "repo/src")
+            # PathFinder searches only the folders given, so an empty list finds nothing
+            if importlib.machinery.PathFinder.find_spec(import_name, added_paths) is not None:
+                continue
             package_name = IMPORT_TO_PACKAGE.get(import_name, import_name)
             return (
-                f"Package '{package_name}' is not installed in this environment. "
-                f"Do NOT attempt to install packages or change the Python environment — "
-                f"the environment is fixed and cannot be modified. "
-                f"Rewrite the code using a HoloViz package (hvPlot, HoloViews, Panel) "
+                f"Package '{package_name}' is not installed in this environment, nor in any folder the code "
+                f"adds to sys.path. Do NOT attempt to install packages. If '{import_name}' is local source "
+                f"code, add its folder before importing it: sys.path.insert(0, '/path/to/folder'). Otherwise "
+                f"rewrite the code using a HoloViz package (hvPlot, HoloViews, Panel) "
                 f"or another well-known installed library."
             )
 
     return None
+
+
+def _sys_path_additions(tree: ast.AST) -> list[str]:
+    """Return the literal folders the code adds to the import path.
+
+    Covers ``sys.path.insert(i, "...")`` and ``sys.path.append("...")``, so a
+    module imported from one of them is not reported as missing.
+    """
+    paths = []
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("insert", "append")
+            and isinstance(node.func.value, ast.Attribute)
+            and node.func.value.attr == "path"
+            and isinstance(node.func.value.value, ast.Name)
+            and node.func.value.value.id == "sys"
+        ):
+            continue
+        arg = node.args[-1] if node.args else None
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            paths.append(os.path.expanduser(arg.value))
+    return paths
 
 
 def ruff_format(code: str) -> str:

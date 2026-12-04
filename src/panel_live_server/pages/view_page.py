@@ -4,7 +4,6 @@ This module implements the /view page endpoint that executes and displays
 a single visualization by ID.
 """
 
-import contextlib
 import io
 import logging
 import sys
@@ -122,7 +121,7 @@ def _execute_capturing_output(snippet: Snippet) -> pn.viewable.Viewable | None:
     """
     buffer = io.StringIO()
     try:
-        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
+        with diagnostics.capture_output(buffer):
             return _execute_code(snippet)
     finally:
         diagnostics.record(snippet.id, buffer.getvalue())

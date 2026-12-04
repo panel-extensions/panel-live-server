@@ -181,6 +181,7 @@ class TestAddIsTheDefault:
     def test_home_relative_paths_are_expanded(self, monkeypatch, tmp_path):
         """MCP configs conventionally write ~/my-prompts.json."""
         monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() on Windows
         (tmp_path / "my-prompts.json").write_text(json.dumps({"library_selection": "Altair only."}), encoding="utf-8")
         monkeypatch.setenv(_PROMPTS_FILE_ENV, "~/my-prompts.json")
 

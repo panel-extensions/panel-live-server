@@ -46,6 +46,42 @@ NESTED_SCROLLER_PAGE = """
 </body>
 """
 
+#: A full-window app with two panes side by side, each scrolling on its own: a
+#: chat beside a long document viewer. The page itself never scrolls, so it is
+#: one screen however long the document is.
+SPLIT_PANES_PAGE = """
+<body style="margin:0;overflow:hidden;height:400px;display:flex">
+  <div style="width:40%;height:400px;overflow:auto"><div class="bk" style="height:800px">chat</div></div>
+  <div style="width:60%;height:400px;overflow:auto"><div class="bk" style="height:4000px">document</div></div>
+</body>
+"""
+
+#: A template with a narrow sidebar beside a scrolling main area: the sidebar is
+#: chrome, the main area is the page, so its four screens still count.
+SIDEBAR_TEMPLATE_PAGE = """
+<body style="margin:0;overflow:hidden;height:400px;display:flex">
+  <div style="width:25%;height:400px;overflow:auto"><div style="height:600px">nav</div></div>
+  <div class="main" style="width:75%;height:400px;overflow:auto">
+    <div class="bk" style="height:1600px;background:linear-gradient(#fff,#000)">tall</div>
+  </div>
+</body>
+"""
+
+#: An ordinary tall document that scrolls the window itself.
+TALL_DOCUMENT_PAGE = """
+<body style="margin:0">
+  <div class="bk" style="height:1600px;background:linear-gradient(#fff,#000)">tall</div>
+</body>
+"""
+
+#: A short page holding a small scrolling table with a lot of rows: the table
+#: scrolls, the page does not.
+SMALL_SCROLLER_PAGE = """
+<body style="margin:0">
+  <div class="bk" style="height:150px;overflow:auto"><div style="height:3000px">rows</div></div>
+</body>
+"""
+
 #: Three Bokeh-style tabs. Clicking one swaps which panel is visible, so a
 #: capture after clicking "Sales" genuinely differs from the default capture.
 #: Deliberately named and mounted exactly like the old dedicated tab selector
@@ -225,6 +261,31 @@ class TestNestedScroller:
     def test_tiles_are_labelled_with_their_position(self):
         labels = [label for label, _ in shoot(NESTED_SCROLLER_PAGE, full_page=True, max_tiles=2).images]
         assert labels == ["screen 1 of 2", "screen 2 of 2"]
+
+
+class TestWhichElementIsThePage:
+    """Only a scroller that stands in for the whole window is the page."""
+
+    def test_side_by_side_panes_are_one_screen(self):
+        """A chat beside a 38-page PDF viewer reported 49 screens below the fold."""
+        capture = shoot(SPLIT_PANES_PAGE, full_page=True, max_tiles=8)
+        assert (capture.total_tiles, capture.captured_tiles) == (1, 1)
+
+    def test_a_narrow_sidebar_does_not_hide_the_main_area(self):
+        capture = shoot(SIDEBAR_TEMPLATE_PAGE, full_page=True, max_tiles=8)
+        assert (capture.total_tiles, capture.captured_tiles) == (4, 4)
+
+    def test_a_wide_sidebar_without_overflow_does_not_hide_the_main_area(self):
+        page = SIDEBAR_TEMPLATE_PAGE.replace("width:25%", "width:40%").replace("width:75%", "width:60%").replace("height:600px", "height:100px")
+        capture = shoot(page, full_page=True, max_tiles=8)
+        assert (capture.total_tiles, capture.captured_tiles) == (4, 4)
+
+    def test_a_tall_document_is_still_tiled(self):
+        capture = shoot(TALL_DOCUMENT_PAGE, full_page=True, max_tiles=8)
+        assert (capture.total_tiles, capture.captured_tiles) == (4, 4)
+
+    def test_a_small_scrolling_table_is_part_of_the_page(self):
+        assert shoot(SMALL_SCROLLER_PAGE).total_tiles == 1
 
 
 class TestClickByName:

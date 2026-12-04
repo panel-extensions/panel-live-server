@@ -183,7 +183,7 @@ class TestClientConfigShapes:
         assert already_installed is True
 
     def test_cursor_path_is_in_the_home_directory(self):
-        assert str(cursor_config_path()).endswith(".cursor/mcp.json")
+        assert cursor_config_path().as_posix().endswith(".cursor/mcp.json")
 
     def test_vscode_path_is_project_relative(self):
         """VS Code reads MCP config per project, so this must not resolve to $HOME."""
@@ -217,21 +217,23 @@ class TestNewClientConfigPaths:
     """Path resolution for the clients added alongside claude/cursor/vscode/claude-code."""
 
     def test_windsurf(self):
-        assert str(windsurf_config_path()).endswith(".codeium/windsurf/mcp_config.json")
+        assert windsurf_config_path().as_posix().endswith(".codeium/windsurf/mcp_config.json")
 
     def test_jetbrains(self):
-        assert str(jetbrains_config_path()).endswith(".junie/mcp/mcp.json")
+        assert jetbrains_config_path().as_posix().endswith(".junie/mcp/mcp.json")
 
     def test_gemini_cli(self):
-        assert str(gemini_cli_config_path()).endswith(".gemini/settings.json")
+        assert gemini_cli_config_path().as_posix().endswith(".gemini/settings.json")
 
     def test_antigravity_defaults_to_the_path_the_shipping_build_reads(self, monkeypatch, tmp_path):
         monkeypatch.setenv("HOME", str(tmp_path))
-        assert str(antigravity_config_path()).endswith(".gemini/antigravity/mcp_config.json")
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() on Windows
+        assert antigravity_config_path().as_posix().endswith(".gemini/antigravity/mcp_config.json")
 
     def test_antigravity_falls_back_to_the_documented_path_when_that_is_the_one_present(self, monkeypatch, tmp_path):
         """The docs and the shipped app disagree, so an existing file decides."""
         monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() on Windows
         documented = tmp_path / ".gemini" / "config" / "mcp_config.json"
         documented.parent.mkdir(parents=True)
         documented.write_text("{}", encoding="utf-8")
@@ -240,22 +242,23 @@ class TestNewClientConfigPaths:
 
     def test_antigravity_prefers_the_installed_path_when_both_exist(self, monkeypatch, tmp_path):
         monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Path.home() on Windows
         for sub in ("config", "antigravity"):
             path = tmp_path / ".gemini" / sub / "mcp_config.json"
             path.parent.mkdir(parents=True)
             path.write_text("{}", encoding="utf-8")
 
-        assert str(antigravity_config_path()).endswith(".gemini/antigravity/mcp_config.json")
+        assert antigravity_config_path().as_posix().endswith(".gemini/antigravity/mcp_config.json")
 
     def test_kiro(self):
-        assert str(kiro_config_path()).endswith(".kiro/settings/mcp.json")
+        assert kiro_config_path().as_posix().endswith(".kiro/settings/mcp.json")
 
     def test_kilo_code(self):
-        assert str(kilo_code_config_path()).endswith(".config/kilo/kilo.jsonc")
+        assert kilo_code_config_path().as_posix().endswith(".config/kilo/kilo.jsonc")
 
     def test_codex(self, monkeypatch):
         monkeypatch.delenv("CODEX_HOME", raising=False)
-        assert str(codex_config_path()).endswith(".codex/config.toml")
+        assert codex_config_path().as_posix().endswith(".codex/config.toml")
 
     def test_codex_honours_codex_home(self, monkeypatch, tmp_path):
         monkeypatch.setenv("CODEX_HOME", str(tmp_path))
@@ -263,7 +266,7 @@ class TestNewClientConfigPaths:
 
     def test_mistral_vibe(self, monkeypatch):
         monkeypatch.delenv("VIBE_HOME", raising=False)
-        assert str(mistral_vibe_config_path()).endswith(".vibe/config.toml")
+        assert mistral_vibe_config_path().as_posix().endswith(".vibe/config.toml")
 
     def test_mistral_vibe_honours_vibe_home(self, monkeypatch, tmp_path):
         monkeypatch.setenv("VIBE_HOME", str(tmp_path))
@@ -271,7 +274,7 @@ class TestNewClientConfigPaths:
 
     def test_copilot_defaults_to_the_dotfile(self, monkeypatch):
         monkeypatch.delenv("COPILOT_HOME", raising=False)
-        assert str(copilot_config_path()).endswith(".copilot/mcp-config.json")
+        assert copilot_config_path().as_posix().endswith(".copilot/mcp-config.json")
 
     def test_copilot_respects_copilot_home(self, monkeypatch, tmp_path):
         monkeypatch.setenv("COPILOT_HOME", str(tmp_path))
@@ -284,13 +287,13 @@ class TestNewClientConfigPaths:
             monkeypatch.delenv(var, raising=False)
 
     def test_cline_defaults_below_the_home_directory(self):
-        assert str(cline_config_path()).endswith(".cline/data/settings/cline_mcp_settings.json")
+        assert cline_config_path().as_posix().endswith(".cline/data/settings/cline_mcp_settings.json")
 
     @pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
     def test_cline_does_not_branch_on_the_platform(self, monkeypatch, platform):
         """Cline 4 shares one file across editors and OSes, unlike Claude Desktop."""
         monkeypatch.setattr(sys, "platform", platform)
-        assert str(cline_config_path()).endswith(".cline/data/settings/cline_mcp_settings.json")
+        assert cline_config_path().as_posix().endswith(".cline/data/settings/cline_mcp_settings.json")
 
     def test_cline_honours_an_explicit_settings_path(self, monkeypatch, tmp_path):
         monkeypatch.setenv("CLINE_MCP_SETTINGS_PATH", str(tmp_path / "custom.json"))
@@ -516,11 +519,22 @@ class TestResolvePlsCommand:
         """A dev's editable pls must not lose to a frozen copy shadowing it on PATH."""
         env_bin = tmp_path / "envs" / "default" / "bin"
         env_bin.mkdir(parents=True)
-        (env_bin / "pls").touch()
+        pls = env_bin / ("pls.exe" if sys.platform == "win32" else "pls")
+        pls.touch()
         monkeypatch.setattr(sys, "executable", str(env_bin / "python"))
         monkeypatch.setattr("shutil.which", lambda _: "/somewhere/else/venv/bin/pls")
 
-        assert resolve_pls_command() == str(env_bin / "pls")
+        assert resolve_pls_command() == str(pls)
+
+    def test_finds_pls_in_scripts_of_a_windows_conda_environment(self, monkeypatch, tmp_path):
+        """conda and pixi on Windows put python.exe at the environment root and pls.exe in Scripts."""
+        (tmp_path / "Scripts").mkdir()
+        (tmp_path / "Scripts" / "pls.exe").touch()
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(sys, "executable", str(tmp_path / "python.exe"))
+        monkeypatch.setattr("shutil.which", lambda _: "/somewhere/else/venv/bin/pls")
+
+        assert resolve_pls_command() == str(tmp_path / "Scripts" / "pls.exe")
 
     def test_falls_back_to_path(self, monkeypatch, tmp_path):
         monkeypatch.setattr(sys, "executable", str(tmp_path / "no-pls-here" / "python"))
@@ -588,7 +602,7 @@ class TestClaudeDesktopConfigPath:
 
     def test_macos(self, monkeypatch):
         monkeypatch.setattr(sys, "platform", "darwin")
-        assert str(claude_desktop_config_path()).endswith("Library/Application Support/Claude/claude_desktop_config.json")
+        assert claude_desktop_config_path().as_posix().endswith("Library/Application Support/Claude/claude_desktop_config.json")
 
     def test_windows(self, monkeypatch):
         monkeypatch.setattr(sys, "platform", "win32")
@@ -605,4 +619,4 @@ class TestClaudeDesktopConfigPath:
 
     def test_linux(self, monkeypatch):
         monkeypatch.setattr(sys, "platform", "linux")
-        assert str(claude_desktop_config_path()).endswith(".config/Claude/claude_desktop_config.json")
+        assert claude_desktop_config_path().as_posix().endswith(".config/Claude/claude_desktop_config.json")

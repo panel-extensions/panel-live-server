@@ -4,13 +4,15 @@ This module implements Tornado RequestHandler classes that provide
 HTTP endpoints for creating visualizations and checking server health.
 """
 
+import asyncio
 import base64
-import contextlib
 import io
 import json
 import logging
 import sys
 import traceback
+import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from tornado.web import RequestHandler
@@ -543,6 +545,55 @@ class SnippetEditEndpoint(RequestHandler):
         self.write({"id": result_id, "chars": len(edited), "forked": forked})
 
 
+_EVALUATE_WORKERS = 4
+_EVALUATE_POOL = ThreadPoolExecutor(max_workers=_EVALUATE_WORKERS, thread_name_prefix="pls-evaluate")
+# Evaluations that timed out but are still running. A thread cannot be stopped, so
+# each one holds its worker until its code ends by itself.
+_stuck: set[Future] = set()
+
+
+def _stuck_workers() -> int:
+    """How many workers are held by evaluations that timed out and are still running."""
+    _stuck.difference_update([f for f in _stuck if f.done()])
+    return len(_stuck)
+
+
+def _evaluate(code: str, buffer: io.StringIO) -> dict:
+    """Run ``code`` on the calling (worker) thread; its output goes to ``buffer``."""
+    result_repr = ""
+    error = ""
+    tb = ""
+    # Unique per call: two evaluations of the same code can run at once.
+    module_name = f"pls_eval_{uuid.uuid4().hex}"
+    try:
+        with diagnostics.capture_output(buffer):
+            statements, last_expr = extract_last_expression(code)
+            # The finally must cover execute_in_module itself, not just the
+            # eval below it. It is called with cleanup=False so the namespace
+            # survives for that eval, which means it does NOT unregister the
+            # module when the statements raise — so code ending in `raise`
+            # would otherwise leave a pls_eval_* module in sys.modules for
+            # the life of the process.
+            try:
+                namespace = execute_in_module(statements, module_name=module_name, cleanup=False)
+                if last_expr:
+                    value = eval(last_expr, namespace)  # noqa: S307 - same trust boundary as /view
+                    # None is what a statement-like trailing call returns;
+                    # reporting it as a result would be noise.
+                    if value is not None:
+                        result_repr = repr(value)
+            finally:
+                sys.modules.pop(module_name, None)
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"
+        tb = traceback.format_exc()
+    return {
+        "result": diagnostics.truncate(result_repr),
+        "error": error,
+        "traceback": diagnostics.truncate(tb),
+    }
+
+
 class EvaluateEndpoint(RequestHandler):
     """Run code and return its text output — no rendering, no browser, no feed.
 
@@ -562,8 +613,14 @@ class EvaluateEndpoint(RequestHandler):
     Nothing is written to the database, so an evaluation cannot reach the feed.
     """
 
-    def post(self):
-        """Execute the posted code and return its output as JSON."""
+    async def post(self):
+        """Execute the posted code and return its output as JSON.
+
+        The code runs on a worker thread, never on the IOLoop. Run on the loop, a
+        ``time.sleep`` or a slow query froze the whole display server: health
+        checks stopped answering, the MCP client's read timed out, and a restarted
+        MCP process found the port held by a server it could not talk to.
+        """
         try:
             body = json.loads(self.request.body.decode("utf-8"))
         except ValueError:
@@ -589,45 +646,53 @@ class EvaluateEndpoint(RequestHandler):
             self.write({"error": "SyntaxError", "message": syntax_error})
             return
 
-        buffer = io.StringIO()
-        result_repr = ""
-        error = ""
-        tb = ""
-        module_name = f"pls_eval_{abs(hash(code)) % (10**10)}"
+        if _stuck_workers() >= _EVALUATE_WORKERS:
+            # Queued behind stuck code it would only time out unstarted; say why now instead.
+            self.set_status(200)
+            self.set_header("Content-Type", "application/json")
+            self.write(
+                {
+                    "result": "",
+                    "error": (
+                        f"BusyError: all {_EVALUATE_WORKERS} evaluation workers are still running earlier code "
+                        "that timed out, and a running thread cannot be stopped. Restart the display server "
+                        "to free them."
+                    ),
+                    "traceback": "",
+                    "stdout": "",
+                }
+            )
+            return
 
+        buffer = io.StringIO()
+        timeout = get_config().evaluate_timeout_s
+        future = _EVALUATE_POOL.submit(_evaluate, code, buffer)
         try:
-            with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
-                statements, last_expr = extract_last_expression(code)
-                # The finally must cover execute_in_module itself, not just the
-                # eval below it. It is called with cleanup=False so the namespace
-                # survives for that eval, which means it does NOT unregister the
-                # module when the statements raise — so code ending in `raise`
-                # would otherwise leave a pls_eval_* module in sys.modules for
-                # the life of the process.
-                try:
-                    namespace = execute_in_module(statements, module_name=module_name, cleanup=False)
-                    if last_expr:
-                        value = eval(last_expr, namespace)  # noqa: S307 - same trust boundary as /view
-                        # None is what a statement-like trailing call returns;
-                        # reporting it as a result would be noise.
-                        if value is not None:
-                            result_repr = repr(value)
-                finally:
-                    sys.modules.pop(module_name, None)
-        except Exception as e:
-            error = f"{type(e).__name__}: {e}"
-            tb = traceback.format_exc()
+            # shield: on timeout, wait_for would otherwise try to cancel the future; whether it
+            # started decides what the reply says.
+            payload = await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(future)), timeout=timeout)
+        except asyncio.TimeoutError:
+            if future.cancel():
+                # Never started: every worker was busy when it was queued.
+                message = (
+                    f"TimeoutError: did not start within {timeout:g} s because every evaluation worker was "
+                    "busy with earlier code. Restart the display server if this repeats."
+                )
+            else:
+                # A thread cannot be killed, so the code keeps running; what matters
+                # is that the server, and the agent waiting on it, do not.
+                _stuck.add(future)
+                message = (
+                    f"TimeoutError: still running after {timeout:g} s. The code keeps running in the "
+                    f"background and holds one of {_EVALUATE_WORKERS} evaluation workers until it ends. "
+                    "Keep each evaluation short: don't sleep or poll in evaluate."
+                )
+            payload = {"result": "", "error": message, "traceback": ""}
+        payload["stdout"] = diagnostics.truncate(buffer.getvalue())
 
         self.set_status(200)
         self.set_header("Content-Type", "application/json")
-        self.write(
-            {
-                "stdout": diagnostics.truncate(buffer.getvalue()),
-                "result": diagnostics.truncate(result_repr),
-                "error": error,
-                "traceback": diagnostics.truncate(tb),
-            }
-        )
+        self.write(payload)
 
 
 class HealthEndpoint(RequestHandler):

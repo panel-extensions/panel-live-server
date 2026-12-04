@@ -98,6 +98,13 @@ class Config(BaseModel):
         description="Max viewport-sized images one full_page capture returns; a count of screens is a limit that means something, a pixel height is not",
     )
     screenshot_max_actions: int = Field(default=20, description="Max steps a single 'do' script may contain, as a backstop against a runaway script")
+    evaluate_timeout_s: float = Field(
+        default=45.0,
+        description=(
+            "How long /api/evaluate waits for code before answering with a TimeoutError. Kept under "
+            "the MCP client's 60 s read timeout so the agent gets an answer instead of a dropped request."
+        ),
+    )
     brief_error_max_len: int = Field(default=140, description="Max length of the one-line error shown on the render-failed strip")
     diagnostics_max_chars: int = Field(
         default=4000,
@@ -142,6 +149,7 @@ def get_config() -> Config:
             screenshot_timeout_ms=int(os.getenv("PANEL_LIVE_SERVER_SCREENSHOT_TIMEOUT_MS", "30000")),
             screenshot_max_tiles=int(os.getenv("PANEL_LIVE_SERVER_SCREENSHOT_MAX_TILES", "4")),
             screenshot_max_actions=int(os.getenv("PANEL_LIVE_SERVER_SCREENSHOT_MAX_ACTIONS", "20")),
+            evaluate_timeout_s=float(os.getenv("PANEL_LIVE_SERVER_EVALUATE_TIMEOUT_S", "45")),
             brief_error_max_len=int(os.getenv("PANEL_LIVE_SERVER_BRIEF_ERROR_MAX_LEN", "140")),
             chars_per_token=int(os.getenv("PANEL_LIVE_SERVER_CHARS_PER_TOKEN", "4")),
             draft_retention_hours=float(os.getenv("PANEL_LIVE_SERVER_DRAFT_RETENTION_HOURS", "24")),
