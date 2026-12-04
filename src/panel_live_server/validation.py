@@ -90,6 +90,26 @@ BLOCKED_IMPORTS: frozenset[str] = frozenset(
     }
 )
 
+# Comma-separated module names removed from BLOCKED_IMPORTS, e.g.
+# ``PANEL_LIVE_SERVER_ALLOW_IMPORTS=subprocess``. Opt-in for trusted local use.
+# The list keeps snippets tidy rather than sandboxing them: ``importlib`` or
+# ``__import__`` reach any module whatever it says.
+ALLOW_IMPORTS_ENV = "PANEL_LIVE_SERVER_ALLOW_IMPORTS"
+
+
+def blocked_imports() -> frozenset[str]:
+    """Return BLOCKED_IMPORTS minus any modules allowed via the env var.
+
+    Read at call time so the setting can change without a restart.
+
+    Examples
+    --------
+    >>> "pickle" in blocked_imports()
+    True
+    """
+    allowed = {m.strip() for m in os.environ.get(ALLOW_IMPORTS_ENV, "").split(",") if m.strip()}
+    return BLOCKED_IMPORTS - allowed
+
 
 def ast_check(code: str) -> str | None:
     r"""Return an error string if *code* has a syntax error, else ``None``.
@@ -143,17 +163,18 @@ def ruff_check(code: str) -> None:
     SecurityError: ...
     """
     # --- AST blocked-import scan (always runs, no ruff dependency) -----------
+    blocked = blocked_imports()
     try:
         tree = ast.parse(code)
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".")[0]
-                    if top in BLOCKED_IMPORTS:
+                    if top in blocked:
                         raise SecurityError(f"line {node.lineno}: import '{alias.name}' is not allowed in visualization code.")
             elif isinstance(node, ast.ImportFrom) and node.module:
                 top = node.module.split(".")[0]
-                if top in BLOCKED_IMPORTS:
+                if top in blocked:
                     raise SecurityError(f"line {node.lineno}: 'from {node.module} import ...' is not allowed in visualization code.")
     except SecurityError:
         raise

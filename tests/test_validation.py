@@ -2,7 +2,7 @@
 
 import pytest
 
-from panel_live_server.validation import SecurityError, ast_check, check_packages, ruff_check, ruff_format
+from panel_live_server.validation import ALLOW_IMPORTS_ENV, SecurityError, ast_check, check_packages, ruff_check, ruff_format
 
 # ---------------------------------------------------------------------------
 # Layer 1: ast_check
@@ -255,3 +255,35 @@ class TestCheckPackagesLocalSource:
         assert result is not None
         assert "sys.path.insert" in result
         assert "cannot be modified" not in result
+
+
+# ---------------------------------------------------------------------------
+# Opt-in import allowlist
+# ---------------------------------------------------------------------------
+
+
+class TestAllowImports:
+    def test_subprocess_blocked_unless_listed(self, monkeypatch):
+        monkeypatch.delenv(ALLOW_IMPORTS_ENV, raising=False)
+        with pytest.raises(SecurityError, match="subprocess"):
+            ruff_check("import subprocess")
+        monkeypatch.setenv(ALLOW_IMPORTS_ENV, "subprocess")
+        ruff_check("import subprocess")
+
+    def test_threading_blocked_by_default(self, monkeypatch):
+        monkeypatch.delenv(ALLOW_IMPORTS_ENV, raising=False)
+        with pytest.raises(SecurityError, match="threading"):
+            ruff_check("import threading")
+
+    def test_env_var_allows_listed_module(self, monkeypatch):
+        monkeypatch.setenv(ALLOW_IMPORTS_ENV, "threading")
+        ruff_check("import threading")
+
+    def test_env_var_allows_from_import(self, monkeypatch):
+        monkeypatch.setenv(ALLOW_IMPORTS_ENV, " threading , socket ")
+        ruff_check("from threading import Thread\nimport socket")
+
+    def test_unlisted_modules_stay_blocked(self, monkeypatch):
+        monkeypatch.setenv(ALLOW_IMPORTS_ENV, "threading")
+        with pytest.raises(SecurityError, match="pickle"):
+            ruff_check("import pickle")
