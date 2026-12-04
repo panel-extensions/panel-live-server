@@ -371,21 +371,18 @@ def extract_last_expression(code: str) -> tuple[str, str]:
     if not tree.body:
         return "", ""
 
-    # Check if last node is an expression
     last_node = tree.body[-1]
-    if isinstance(last_node, ast.Expr):
-        # Split code into statements and last expression
-        lines = code.split("\n")
-        last_line_start = last_node.lineno - 1
-        last_line_end = last_node.end_lineno if last_node.end_lineno else last_line_start + 1
-
-        statements = "\n".join(lines[:last_line_start])
-        last_expr = "\n".join(lines[last_line_start:last_line_end])
-
-        return statements, last_expr
-    else:
-        # No expression at end, return all as statements
+    if not isinstance(last_node, ast.Expr):
         return code, ""
+
+    # Split at the last node's own position, not at its line: in `print(a); a` the
+    # `print(a)` is a statement on the same line. col_offset counts UTF-8 bytes.
+    lines = code.split("\n")
+    line = lines[last_node.lineno - 1]
+    before = line.encode()[: last_node.col_offset].decode()
+    statements = "\n".join([*lines[: last_node.lineno - 1], before]).rstrip().rstrip(";").rstrip()
+    last_expr = ast.get_source_segment(code, last_node) or ""
+    return statements, last_expr
 
 
 def get_relative_view_url(id: str) -> str:

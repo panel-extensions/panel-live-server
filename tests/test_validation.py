@@ -2,7 +2,7 @@
 
 import pytest
 
-from panel_live_server.validation import SecurityError, ast_check, check_packages, ruff_check, ruff_format
+from panel_live_server.validation import ALLOW_IMPORTS_ENV, SecurityError, ast_check, check_packages, ruff_check, ruff_format
 
 # ---------------------------------------------------------------------------
 # Layer 1: ast_check
@@ -223,3 +223,67 @@ class TestRuffFormat:
         result = ruff_format(code)
         assert "▲" in result
         assert isinstance(result, str)
+
+
+# ---------------------------------------------------------------------------
+# Local source made importable by the code itself
+# ---------------------------------------------------------------------------
+
+
+class TestCheckPackagesLocalSource:
+    """Modules the code makes importable itself, by adding their folder to sys.path."""
+
+    def test_module_in_folder_added_with_sys_path_insert(self, tmp_path):
+        (tmp_path / "_pls_local_pkg_xyz").mkdir()
+        (tmp_path / "_pls_local_pkg_xyz" / "__init__.py").write_text("")
+        code = f"import sys\nsys.path.insert(0, {str(tmp_path)!r})\nimport _pls_local_pkg_xyz"
+        assert check_packages(code) is None
+
+    def test_module_in_folder_added_with_sys_path_append(self, tmp_path):
+        (tmp_path / "_pls_local_mod_xyz.py").write_text("")
+        code = f"import sys\nsys.path.append({str(tmp_path)!r})\nfrom _pls_local_mod_xyz import thing"
+        assert check_packages(code) is None
+
+    def test_module_missing_from_added_folder_is_still_refused(self, tmp_path):
+        code = f"import sys\nsys.path.insert(0, {str(tmp_path)!r})\nimport _totally_fake_pkg_xyz_99"
+        result = check_packages(code)
+        assert result is not None
+        assert "_totally_fake_pkg_xyz_99" in result
+
+    def test_missing_package_message_explains_local_source(self):
+        result = check_packages("import _totally_fake_pkg_xyz_99")
+        assert result is not None
+        assert "sys.path.insert" in result
+        assert "cannot be modified" not in result
+
+
+# ---------------------------------------------------------------------------
+# Opt-in import allowlist
+# ---------------------------------------------------------------------------
+
+
+class TestAllowImports:
+    def test_subprocess_blocked_unless_listed(self, monkeypatch):
+        monkeypatch.delenv(ALLOW_IMPORTS_ENV, raising=False)
+        with pytest.raises(SecurityError, match="subprocess"):
+            ruff_check("import subprocess")
+        monkeypatch.setenv(ALLOW_IMPORTS_ENV, "subprocess")
+        ruff_check("import subprocess")
+
+    def test_threading_blocked_by_default(self, monkeypatch):
+        monkeypatch.delenv(ALLOW_IMPORTS_ENV, raising=False)
+        with pytest.raises(SecurityError, match="threading"):
+            ruff_check("import threading")
+
+    def test_env_var_allows_listed_module(self, monkeypatch):
+        monkeypatch.setenv(ALLOW_IMPORTS_ENV, "threading")
+        ruff_check("import threading")
+
+    def test_env_var_allows_from_import(self, monkeypatch):
+        monkeypatch.setenv(ALLOW_IMPORTS_ENV, " threading , socket ")
+        ruff_check("from threading import Thread\nimport socket")
+
+    def test_unlisted_modules_stay_blocked(self, monkeypatch):
+        monkeypatch.setenv(ALLOW_IMPORTS_ENV, "threading")
+        with pytest.raises(SecurityError, match="pickle"):
+            ruff_check("import pickle")

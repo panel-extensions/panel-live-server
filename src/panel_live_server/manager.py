@@ -183,14 +183,26 @@ class PanelServerManager:
     def _find_pid_on_port(self) -> int | None:
         """Find the PID of a process listening on the configured port.
 
-        Uses psutil for cross-platform compatibility.
+        Uses psutil for cross-platform compatibility. The system-wide
+        ``psutil.net_connections()`` needs root on macOS and raises
+        ``AccessDenied``, which left a stuck server's port impossible to free; the
+        stale server is always one of our own processes, whose sockets can be
+        listed without privileges, so fall back to asking each process.
         """
         try:
             for conn in psutil.net_connections(kind="tcp"):
-                if conn.laddr.port == self.port and conn.status == psutil.CONN_LISTEN:
+                if conn.laddr and conn.laddr.port == self.port and conn.status == psutil.CONN_LISTEN:
                     return conn.pid
+            return None
         except psutil.AccessDenied:
             pass
+        for proc in psutil.process_iter():
+            try:
+                conns = proc.net_connections(kind="tcp") if hasattr(proc, "net_connections") else proc.connections(kind="tcp")
+            except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
+                continue
+            if any(c.laddr and c.laddr.port == self.port and c.status == psutil.CONN_LISTEN for c in conns):
+                return proc.pid
         return None
 
     def start(self) -> bool:
