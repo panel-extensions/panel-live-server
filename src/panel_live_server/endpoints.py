@@ -10,7 +10,6 @@ import io
 import json
 import logging
 import sys
-import threading
 import traceback
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -551,42 +550,12 @@ _EVALUATE_POOL = ThreadPoolExecutor(max_workers=_EVALUATE_WORKERS, thread_name_p
 # Evaluations that timed out but are still running. A thread cannot be stopped, so
 # each one holds its worker until its code ends by itself.
 _stuck: set[Future] = set()
-_capture = threading.local()
-
-
-class _ThreadStreams:
-    """``sys.stdout``/``sys.stderr`` stand-in that sends each evaluation's writes to its own buffer.
-
-    ``contextlib.redirect_stdout`` swaps the process-wide stream, which is only
-    safe while one thing runs at a time. Evaluations now run on worker threads,
-    and one that times out keeps running, so a swapped stream would swallow the
-    server's own output, or another evaluation's, for as long as it lived.
-    """
-
-    def __init__(self, fallback):
-        self._fallback = fallback
-
-    def write(self, text):
-        return (getattr(_capture, "buffer", None) or self._fallback).write(text)
-
-    def flush(self):
-        (getattr(_capture, "buffer", None) or self._fallback).flush()
-
-    def __getattr__(self, name):
-        return getattr(self._fallback, name)
 
 
 def _stuck_workers() -> int:
     """How many workers are held by evaluations that timed out and are still running."""
     _stuck.difference_update([f for f in _stuck if f.done()])
     return len(_stuck)
-
-
-def _install_thread_streams() -> None:
-    if not isinstance(sys.stdout, _ThreadStreams):
-        sys.stdout = _ThreadStreams(sys.stdout)
-    if not isinstance(sys.stderr, _ThreadStreams):
-        sys.stderr = _ThreadStreams(sys.stderr)
 
 
 def _evaluate(code: str, buffer: io.StringIO) -> dict:
@@ -596,30 +565,28 @@ def _evaluate(code: str, buffer: io.StringIO) -> dict:
     tb = ""
     # Unique per call: two evaluations of the same code can run at once.
     module_name = f"pls_eval_{uuid.uuid4().hex}"
-    _capture.buffer = buffer
     try:
-        statements, last_expr = extract_last_expression(code)
-        # The finally must cover execute_in_module itself, not just the
-        # eval below it. It is called with cleanup=False so the namespace
-        # survives for that eval, which means it does NOT unregister the
-        # module when the statements raise — so code ending in `raise`
-        # would otherwise leave a pls_eval_* module in sys.modules for
-        # the life of the process.
-        try:
-            namespace = execute_in_module(statements, module_name=module_name, cleanup=False)
-            if last_expr:
-                value = eval(last_expr, namespace)  # noqa: S307 - same trust boundary as /view
-                # None is what a statement-like trailing call returns;
-                # reporting it as a result would be noise.
-                if value is not None:
-                    result_repr = repr(value)
-        finally:
-            sys.modules.pop(module_name, None)
+        with diagnostics.capture_output(buffer):
+            statements, last_expr = extract_last_expression(code)
+            # The finally must cover execute_in_module itself, not just the
+            # eval below it. It is called with cleanup=False so the namespace
+            # survives for that eval, which means it does NOT unregister the
+            # module when the statements raise — so code ending in `raise`
+            # would otherwise leave a pls_eval_* module in sys.modules for
+            # the life of the process.
+            try:
+                namespace = execute_in_module(statements, module_name=module_name, cleanup=False)
+                if last_expr:
+                    value = eval(last_expr, namespace)  # noqa: S307 - same trust boundary as /view
+                    # None is what a statement-like trailing call returns;
+                    # reporting it as a result would be noise.
+                    if value is not None:
+                        result_repr = repr(value)
+            finally:
+                sys.modules.pop(module_name, None)
     except Exception as e:
         error = f"{type(e).__name__}: {e}"
         tb = traceback.format_exc()
-    finally:
-        _capture.buffer = None
     return {
         "result": diagnostics.truncate(result_repr),
         "error": error,
@@ -697,7 +664,6 @@ class EvaluateEndpoint(RequestHandler):
             )
             return
 
-        _install_thread_streams()
         buffer = io.StringIO()
         timeout = get_config().evaluate_timeout_s
         future = _EVALUATE_POOL.submit(_evaluate, code, buffer)

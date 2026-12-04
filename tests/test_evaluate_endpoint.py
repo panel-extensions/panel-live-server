@@ -1,5 +1,6 @@
 """Tests for POST /api/evaluate — running code for its text output, not a picture."""
 
+import io
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -8,9 +9,29 @@ from unittest import mock
 from tornado.testing import AsyncHTTPTestCase
 from tornado.web import Application
 
-from panel_live_server import endpoints
+from panel_live_server import diagnostics, endpoints
 from panel_live_server.config import get_config
+from panel_live_server.database import Snippet
 from panel_live_server.endpoints import EvaluateEndpoint, HealthEndpoint
+from panel_live_server.pages.view_page import _execute_capturing_output
+
+
+def test_render_and_evaluation_keep_their_own_output():
+    snippet = Snippet(app="", method="inline")
+    evaluation_output = io.StringIO()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def render(_snippet):
+            sys.stdout.write("render stdout\n")
+            code = "import sys\nprint('evaluate stdout')\nprint('evaluate stderr', file=sys.stderr)"
+            pool.submit(endpoints._evaluate, code, evaluation_output).result(timeout=5)
+            sys.stderr.write("render stderr\n")
+
+        with mock.patch("panel_live_server.pages.view_page._execute_code", side_effect=render):
+            _execute_capturing_output(snippet)
+
+    assert diagnostics.pop(snippet.id) == "render stdout\nrender stderr\n"
+    assert evaluation_output.getvalue() == "evaluate stdout\nevaluate stderr\n"
 
 
 class TestEvaluateEndpoint(AsyncHTTPTestCase):
