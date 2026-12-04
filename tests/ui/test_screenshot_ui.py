@@ -275,6 +275,11 @@ class TestWhichElementIsThePage:
         capture = shoot(SIDEBAR_TEMPLATE_PAGE, full_page=True, max_tiles=8)
         assert (capture.total_tiles, capture.captured_tiles) == (4, 4)
 
+    def test_a_wide_sidebar_without_overflow_does_not_hide_the_main_area(self):
+        page = SIDEBAR_TEMPLATE_PAGE.replace("width:25%", "width:40%").replace("width:75%", "width:60%").replace("height:600px", "height:100px")
+        capture = shoot(page, full_page=True, max_tiles=8)
+        assert (capture.total_tiles, capture.captured_tiles) == (4, 4)
+
     def test_a_tall_document_is_still_tiled(self):
         capture = shoot(TALL_DOCUMENT_PAGE, full_page=True, max_tiles=8)
         assert (capture.total_tiles, capture.captured_tiles) == (4, 4)

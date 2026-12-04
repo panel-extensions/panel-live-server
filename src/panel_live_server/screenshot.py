@@ -179,8 +179,8 @@ _DRAG_STEPS = 12
 #:
 #: Only an element at least half the window tall and a third of it wide can
 #: stand in for the page: a small scrolling list or table is part of the page,
-#: not the page. And when two such panes sit side by side — a chat beside a
-#: document viewer in a full-window app — each scrolls on its own and the page
+#: not the page. When two such panes with scrollable content sit side by side,
+#: each scrolls on its own and the page
 #: itself does not, so the document is returned and the page counts as one
 #: screen. A template's narrow sidebar is under a third of the width, so a
 #: template's main area is still found.
@@ -190,7 +190,7 @@ _SCROLLER_JS = """() => {
     const visit = (node) => {
         for (const el of node.querySelectorAll('*')) {
             const overflowY = getComputedStyle(el).overflowY;
-            if (overflowY === 'auto' || overflowY === 'scroll') {
+            if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight) {
                 const box = el.getBoundingClientRect();
                 if (box.height >= innerHeight / 2 && box.width >= innerWidth / 3) panes.push({el, box});
             }
