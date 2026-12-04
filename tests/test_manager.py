@@ -197,3 +197,33 @@ def test_try_recover_unhealthy_handles_access_denied(monkeypatch, tmp_path, _pat
     monkeypatch.setattr(os, "kill", lambda pid, sig: None)
 
     assert manager._try_recover_stale_server() is False
+
+
+def test_find_pid_on_port_falls_back_when_net_connections_is_denied(monkeypatch, tmp_path):
+    """macOS refuses the system-wide socket list to non-root users; ask each process instead."""
+    listen = SimpleNamespace(laddr=SimpleNamespace(port=5090), status="LISTEN")
+    other = SimpleNamespace(laddr=SimpleNamespace(port=1234), status="LISTEN")
+
+    class Proc:
+        def __init__(self, pid, conns):
+            self.pid, self._conns = pid, conns
+
+        def net_connections(self, kind):
+            if self._conns is None:
+                raise FakeAccessDenied()
+            return self._conns
+
+    def _denied(kind):
+        raise FakeAccessDenied()
+
+    fake = SimpleNamespace(
+        net_connections=_denied,
+        process_iter=lambda: [Proc(1, None), Proc(2, [other]), Proc(3, [listen])],
+        CONN_LISTEN="LISTEN",
+        AccessDenied=FakeAccessDenied,
+        NoSuchProcess=FakeNoSuchProcess,
+        ZombieProcess=FakeZombieProcess,
+    )
+    monkeypatch.setattr(manager_module, "psutil", fake)
+    manager = PanelServerManager(db_path=tmp_path / "snippets.db", port=5090, host="127.0.0.1")
+    assert manager._find_pid_on_port() == 3
