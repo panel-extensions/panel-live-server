@@ -2,11 +2,15 @@
 
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 from tornado.testing import AsyncHTTPTestCase
 from tornado.web import Application
 
-from panel_live_server.endpoints import EvaluateEndpoint
+from panel_live_server import endpoints
+from panel_live_server.config import get_config
+from panel_live_server.endpoints import EvaluateEndpoint, HealthEndpoint
 
 
 class TestEvaluateEndpoint(AsyncHTTPTestCase):
@@ -90,3 +94,64 @@ class TestEvaluateEndpoint(AsyncHTTPTestCase):
         payload = self._json({"code": "raise ValueError('kaboom')"})
         assert payload["error"] == "ValueError: kaboom"
         assert not [name for name in sys.modules if name.startswith("pls_eval_")]
+
+
+class TestEvaluateDoesNotBlockTheServer(AsyncHTTPTestCase):
+    """Slow code must not freeze the IOLoop: health checks and other calls keep answering."""
+
+    def get_app(self) -> Application:
+        return Application([(r"/api/evaluate", EvaluateEndpoint), (r"/api/health", HealthEndpoint)])
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._config = get_config()
+        self._old_timeout = self._config.evaluate_timeout_s
+        self._config.evaluate_timeout_s = 0.5
+
+    def tearDown(self) -> None:
+        self._config.evaluate_timeout_s = self._old_timeout
+        super().tearDown()
+
+    def _post(self, code: str):
+        return self.http_client.fetch(self.get_url("/api/evaluate"), method="POST", body=json.dumps({"code": code}), raise_error=False)
+
+    def test_slow_code_times_out_with_partial_output(self) -> None:
+        response = self.io_loop.run_sync(lambda: self._post("print('started')\nimport time\ntime.sleep(3)"), timeout=5)
+        payload = json.loads(response.body)
+        assert payload["error"].startswith("TimeoutError")
+        assert "started" in payload["stdout"]
+
+    def test_health_answers_while_code_runs(self) -> None:
+        async def both():
+            slow = self._post("import time\ntime.sleep(2)")
+            health = await self.http_client.fetch(self.get_url("/api/health"), request_timeout=0.4)
+            return health.code, await slow
+
+        code, slow = self.io_loop.run_sync(both, timeout=5)
+        assert code == 200
+        assert json.loads(slow.body)["error"].startswith("TimeoutError")
+
+    def test_concurrent_evaluations_keep_their_own_stdout(self) -> None:
+        async def both():
+            a = self._post("import time\nfor _ in range(5):\n    print('a')\n    time.sleep(0.02)")
+            b = self._post("import time\nfor _ in range(5):\n    print('b')\n    time.sleep(0.02)")
+            return await a, await b
+
+        a, b = self.io_loop.run_sync(both, timeout=5)
+        assert json.loads(a.body)["stdout"] == "a\n" * 5
+        assert json.loads(b.body)["stdout"] == "b\n" * 5
+
+    def test_refuses_at_once_when_every_worker_is_stuck(self) -> None:
+        """Stuck code holds its worker; a call queued behind it must say so, not wait out its timeout."""
+        pool = ThreadPoolExecutor(max_workers=1)
+        with (
+            mock.patch.object(endpoints, "_EVALUATE_POOL", pool),
+            mock.patch.object(endpoints, "_EVALUATE_WORKERS", 1),
+            mock.patch.object(endpoints, "_evaluations", set()),
+        ):
+            stuck = json.loads(self.io_loop.run_sync(lambda: self._post("import time\ntime.sleep(1.5)"), timeout=5).body)
+            refused = json.loads(self.io_loop.run_sync(lambda: self._post("1 + 1"), timeout=5).body)
+        pool.shutdown(wait=True)
+        assert stuck["error"].startswith("TimeoutError: still running")
+        assert refused["error"].startswith("BusyError")
+        assert "Restart the display server" in refused["error"]

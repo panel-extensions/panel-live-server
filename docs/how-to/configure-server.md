@@ -21,6 +21,7 @@ required for local use.
 | Database | `~/.panel-live-server/snippets/snippets.db` | SQLite database path |
 | Max restarts | `3` | Maximum automatic restarts on failure |
 | Draft retention | `24` hours | How long a draft the AI has not shown you is kept before being swept. Set with `PANEL_LIVE_SERVER_DRAFT_RETENTION_HOURS`. |
+| Evaluate timeout | `45` seconds | How long `evaluate` waits for code before answering with a timeout, kept under the MCP client's 60 s read limit. Code that times out keeps running and holds one of 4 workers until it ends. Set with `PANEL_LIVE_SERVER_EVALUATE_TIMEOUT_S`. |
 | AI instructions | built-in | Prompts sent to the AI in MCP mode. Override per section with `pls mcp --prompts <file>`. |
 
 ---
