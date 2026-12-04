@@ -39,50 +39,6 @@ def test_star_allows_any_host():
     assert _url_problem("https://example.com/", ["*"]) == ""
 
 
-class TestScreenshotEndpointUrl(AsyncHTTPTestCase):
-    def setUp(self) -> None:
-        reset_config()
-        super().setUp()
-
-    def get_app(self) -> Application:
-        return Application([(r"/api/screenshot", ScreenshotEndpoint)])
-
-    def test_url_is_captured_as_given(self) -> None:
-        seen = {}
-
-        async def fake_capture(url, **kwargs):
-            seen["url"] = url
-            return Capture(images=[("", b"\x89PNG-bytes")])
-
-        with patch("panel_live_server.screenshot.capture_pages", fake_capture):
-            response = self.fetch("/api/screenshot?url=http%3A%2F%2Flocalhost%3A5006%2Fapp")
-
-        assert response.code == 200
-        assert response.body == b"\x89PNG-bytes"
-        assert seen["url"] == "http://localhost:5006/app"
-
-    def test_remote_url_is_refused_before_any_browser_starts(self) -> None:
-        with patch("panel_live_server.screenshot.capture_pages") as capture:
-            response = self.fetch("/api/screenshot?url=https%3A%2F%2Fexample.com%2F")
-
-        assert response.code == 400
-        assert b"not an allowed screenshot host" in response.body
-        assert not capture.called
-
-    def test_where_the_page_lands_is_checked_too(self) -> None:
-        seen = {}
-
-        async def fake_capture(url, **kwargs):
-            seen.update(kwargs)
-            return Capture(images=[("", b"\x89PNG-bytes")])
-
-        with patch("panel_live_server.screenshot.capture_pages", fake_capture):
-            self.fetch("/api/screenshot?url=http%3A%2F%2Flocalhost%3A5006%2Fapp")
-
-        assert seen["url_check"]("http://localhost:5006/elsewhere") == ""
-        assert "not an allowed screenshot host" in seen["url_check"]("https://example.com/")
-
-
 @pytest.fixture
 def fresh_session(monkeypatch):
     """A server session that has not yet sent the full draft-review advice."""
@@ -127,25 +83,6 @@ def test_controls_list_is_capped():
     assert "+8 more" in report
 
 
-class _LandsOn:
-    """Just enough of a Playwright page to land on ``url`` whatever was asked for."""
-
-    def __init__(self, url: str) -> None:
-        self.url = url
-
-    def on(self, *args) -> None:
-        pass
-
-    async def goto(self, *args, **kwargs) -> None:
-        pass
-
-    async def wait_for_selector(self, *args, **kwargs) -> None:
-        pass
-
-    async def wait_for_timeout(self, *args) -> None:
-        pass
-
-
 def _browser_landing_on(url: str):
     page = _LandsOn(url)
     context = MagicMock()
@@ -172,3 +109,66 @@ async def test_staying_on_an_allowed_host_is_fine():
     ):
         capture = await screenshot.capture_pages("http://localhost:5006/app", settle_ms=0, url_check=check)
     assert capture.png == b"png"
+
+
+class _LandsOn:
+    """Just enough of a Playwright page to land on ``url`` whatever was asked for."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    def on(self, *args) -> None:
+        pass
+
+    async def goto(self, *args, **kwargs) -> None:
+        pass
+
+    async def wait_for_selector(self, *args, **kwargs) -> None:
+        pass
+
+    async def wait_for_timeout(self, *args) -> None:
+        pass
+
+
+class TestScreenshotEndpointUrl(AsyncHTTPTestCase):
+    def setUp(self) -> None:
+        reset_config()
+        super().setUp()
+
+    def get_app(self) -> Application:
+        return Application([(r"/api/screenshot", ScreenshotEndpoint)])
+
+    def test_url_is_captured_as_given(self) -> None:
+        seen = {}
+
+        async def fake_capture(url, **kwargs):
+            seen["url"] = url
+            return Capture(images=[("", b"\x89PNG-bytes")])
+
+        with patch("panel_live_server.screenshot.capture_pages", fake_capture):
+            response = self.fetch("/api/screenshot?url=http%3A%2F%2Flocalhost%3A5006%2Fapp")
+
+        assert response.code == 200
+        assert response.body == b"\x89PNG-bytes"
+        assert seen["url"] == "http://localhost:5006/app"
+
+    def test_remote_url_is_refused_before_any_browser_starts(self) -> None:
+        with patch("panel_live_server.screenshot.capture_pages") as capture:
+            response = self.fetch("/api/screenshot?url=https%3A%2F%2Fexample.com%2F")
+
+        assert response.code == 400
+        assert b"not an allowed screenshot host" in response.body
+        assert not capture.called
+
+    def test_where_the_page_lands_is_checked_too(self) -> None:
+        seen = {}
+
+        async def fake_capture(url, **kwargs):
+            seen.update(kwargs)
+            return Capture(images=[("", b"\x89PNG-bytes")])
+
+        with patch("panel_live_server.screenshot.capture_pages", fake_capture):
+            self.fetch("/api/screenshot?url=http%3A%2F%2Flocalhost%3A5006%2Fapp")
+
+        assert seen["url_check"]("http://localhost:5006/elsewhere") == ""
+        assert "not an allowed screenshot host" in seen["url_check"]("https://example.com/")

@@ -791,7 +791,7 @@ async def screenshot(
        re-run here, so prefer it over pasting a project's app into `code`. Local
        hosts only by default. Creates no draft.
 
-    Either way this is NOT a substitute for `show` — a screenshot is a still
+    Whichever way, this is NOT a substitute for `show` — a screenshot is a still
     picture for you; only `show` gives the user the live, interactive page.
 
     ════════════════════════════════════════════════════════════════════════
