@@ -98,6 +98,14 @@ class Config(BaseModel):
         description="Max viewport-sized images one full_page capture returns; a count of screens is a limit that means something, a pixel height is not",
     )
     screenshot_max_actions: int = Field(default=20, description="Max steps a single 'do' script may contain, as a backstop against a runaway script")
+    screenshot_url_hosts: list[str] = Field(
+        default=["localhost", "127.0.0.1", "::1"],
+        description=(
+            "Hosts screenshot(url=...) may load. Local only by default: the browser runs on this machine, so a "
+            "remote URL would let a prompt fetch arbitrary pages. '*' allows any host, including the local "
+            "network and cloud metadata addresses."
+        ),
+    )
     brief_error_max_len: int = Field(default=140, description="Max length of the one-line error shown on the render-failed strip")
     diagnostics_max_chars: int = Field(
         default=4000,
@@ -142,6 +150,7 @@ def get_config() -> Config:
             screenshot_timeout_ms=int(os.getenv("PANEL_LIVE_SERVER_SCREENSHOT_TIMEOUT_MS", "30000")),
             screenshot_max_tiles=int(os.getenv("PANEL_LIVE_SERVER_SCREENSHOT_MAX_TILES", "4")),
             screenshot_max_actions=int(os.getenv("PANEL_LIVE_SERVER_SCREENSHOT_MAX_ACTIONS", "20")),
+            screenshot_url_hosts=[h.strip() for h in os.getenv("PANEL_LIVE_SERVER_SCREENSHOT_URL_HOSTS", "localhost,127.0.0.1,::1").split(",") if h.strip()],
             brief_error_max_len=int(os.getenv("PANEL_LIVE_SERVER_BRIEF_ERROR_MAX_LEN", "140")),
             chars_per_token=int(os.getenv("PANEL_LIVE_SERVER_CHARS_PER_TOKEN", "4")),
             draft_retention_hours=float(os.getenv("PANEL_LIVE_SERVER_DRAFT_RETENTION_HOURS", "24")),

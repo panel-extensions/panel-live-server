@@ -17,6 +17,12 @@ from panel_live_server.server import mcp
 from panel_live_server.validation import SecurityError, ValidationError
 
 
+@pytest.fixture(autouse=True)
+def _first_draft_of_the_session(monkeypatch):
+    """Each test starts as a fresh session, which gets the full draft-review advice once."""
+    monkeypatch.setattr(server_module, "_draft_review_given", False)
+
+
 @pytest.mark.asyncio
 async def test_list_tools():
     """Test that the MCP server exposes the expected tools."""

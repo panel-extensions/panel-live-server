@@ -12,6 +12,7 @@ import logging
 import sys
 import traceback
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 from tornado.web import RequestHandler
 
@@ -183,6 +184,21 @@ def _local_host(host: str) -> str:
     return "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
 
 
+def _url_problem(url: str, allowed_hosts: list[str]) -> str:
+    """Why *url* may not be screenshotted, or ``""`` when it may.
+
+    The browser runs on this machine, so the allow-list (config
+    ``screenshot_url_hosts``, local hosts by default) is what stops a prompt
+    from pointing it at arbitrary pages.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return f"url must be an http(s) address such as http://localhost:5006/app, not {url!r}"
+    if "*" not in allowed_hosts and parsed.hostname not in allowed_hosts:
+        return f"{parsed.hostname} is not an allowed screenshot host ({', '.join(allowed_hosts)}). Set PANEL_LIVE_SERVER_SCREENSHOT_URL_HOSTS to allow it."
+    return ""
+
+
 class ScreenshotEndpoint(RequestHandler):
     """Render a snippet's ``/view`` page to a PNG.
 
@@ -210,7 +226,10 @@ class ScreenshotEndpoint(RequestHandler):
     Query parameters (GET) / body fields (POST)
     -------------------------------------------
     id : str
-        Snippet id to render (GET only, required).
+        Snippet id to render (GET only; required unless ``url`` is given).
+    url : str
+        An http(s) page served elsewhere, e.g. a ``panel serve`` app (GET only).
+        Hosts are limited to config ``screenshot_url_hosts``.
     width, height : int
         Viewport size in px (default from config).
     full_page : bool
@@ -235,13 +254,17 @@ class ScreenshotEndpoint(RequestHandler):
         self.write({"error": error or message, "message": message})
 
     async def get(self):
-        """Capture and return the snippet identified by ``?id=`` as a PNG."""
+        """Capture and return the snippet identified by ``?id=``, or the page at ``?url=``, as a PNG."""
         snippet_id = self.get_argument("id", "")
-        if not snippet_id:
-            self._error(400, "Missing 'id' parameter")
+        url = self.get_argument("url", "")
+        if url:
+            if problem := _url_problem(url, get_config().screenshot_url_hosts):
+                self._error(400, problem)
+                return
+        elif not snippet_id:
+            self._error(400, "Missing 'id' or 'url' parameter")
             return
-
-        if not get_db().get_snippet(snippet_id):
+        elif not get_db().get_snippet(snippet_id):
             self._error(404, f"Snippet {snippet_id} not found")
             return
 
@@ -256,6 +279,7 @@ class ScreenshotEndpoint(RequestHandler):
 
         if captured := await self._capture(
             snippet_id,
+            url=url,
             width=self.get_argument("width", ""),
             height=self.get_argument("height", ""),
             full_page=self.get_argument("full_page", "false"),
@@ -342,8 +366,10 @@ class ScreenshotEndpoint(RequestHandler):
         self.set_header(diagnostics.DRAFT_ID_HEADER, snippet.id)
         self._write_capture(*captured)
 
-    async def _capture(self, snippet_id: str, *, width: str, height: str, full_page: str, do: list | None = None) -> tuple[screenshot.Capture, str] | None:
-        """Screenshot ``/view?id=<snippet_id>``, returning the capture and its diagnostics.
+    async def _capture(
+        self, snippet_id: str, *, width: str, height: str, full_page: str, do: list | None = None, url: str = ""
+    ) -> tuple[screenshot.Capture, str] | None:
+        """Screenshot ``/view?id=<snippet_id>`` (or *url*, a page served elsewhere), returning the capture and its diagnostics.
 
         Returns ``(capture, diagnostics_header)`` on success, or ``None`` when
         the capture failed — in which case an error response has already been
@@ -361,7 +387,7 @@ class ScreenshotEndpoint(RequestHandler):
             self._error(400, "width and height must be integers")
             return None
 
-        view_url = f"http://{_local_host(config.host)}:{config.port}/view?id={snippet_id}"
+        view_url = url or f"http://{_local_host(config.host)}:{config.port}/view?id={snippet_id}"
 
         console_lines: list[str] = []
         try:
@@ -376,6 +402,8 @@ class ScreenshotEndpoint(RequestHandler):
                 max_tiles=config.screenshot_max_tiles,
                 max_actions=config.screenshot_max_actions,
                 console_sink=console_lines,
+                # Only for url=: a snippet's own page is ours to load.
+                url_check=(lambda landed: _url_problem(landed, config.screenshot_url_hosts)) if url else None,
             )
         except screenshot.PlaywrightUnavailableError as e:
             self.set_status(503)
@@ -390,7 +418,7 @@ class ScreenshotEndpoint(RequestHandler):
             self._error(400, str(e), error="ActionError")
             return None
         except Exception as e:
-            logger.exception(f"Error capturing screenshot for snippet {snippet_id}")
+            logger.exception(f"Error capturing screenshot of {view_url}")
             self.set_status(500)
             self.set_header("Content-Type", "application/json")
             self.write({"error": str(e), "traceback": traceback.format_exc()})
@@ -398,7 +426,8 @@ class ScreenshotEndpoint(RequestHandler):
 
         # Hand back what the render produced as well as how it looked. Carried in
         # a header so the body stays a plain image/png for existing consumers.
-        payload = diagnostics.build(diagnostics.pop(snippet_id), console_lines)
+        # A page served elsewhere never ran through this server, so only its console has anything to say.
+        payload = diagnostics.build(diagnostics.pop(snippet_id) if snippet_id else "", console_lines)
         return capture, diagnostics.encode(payload) if payload else ""
 
     def _write_capture(self, capture: screenshot.Capture, diagnostics_header: str) -> None:

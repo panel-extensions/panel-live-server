@@ -749,6 +749,7 @@ async def screenshot(
     snippet_id: str = "",
     code: str = "",
     draft_id: str = "",
+    url: str = "",
     name: str = "",
     method: Literal["inline", "server"] = "inline",
     width: int = 1200,
@@ -760,7 +761,7 @@ async def screenshot(
     """See a visualization as a PNG — returns the image to you (the LLM), not to the user.
 
     ════════════════════════════════════════════════════════════════════════
-    TWO WAYS TO CALL THIS — pick one:
+    WAYS TO CALL THIS — pick one:
     ════════════════════════════════════════════════════════════════════════
 
     1. `screenshot(code=...)` — CHECK YOUR OWN WORK BEFORE THE USER SEES IT.
@@ -784,7 +785,13 @@ async def screenshot(
        question about how an already-shown visualization LOOKS. It does not
        create or modify anything.
 
-    Either way this is NOT a substitute for `show` — a screenshot is a still
+    4. `screenshot(url=...)` — LOOK AT AN APP THAT IS ALREADY RUNNING.
+       For a page served outside this tool, e.g. `panel serve app.py --dev` at
+       http://localhost:5006/app. Captures it as it is, with nothing imported or
+       re-run here, so prefer it over pasting a project's app into `code`. Local
+       hosts only by default. Creates no draft.
+
+    Whichever way, this is NOT a substitute for `show` — a screenshot is a still
     picture for you; only `show` gives the user the live, interactive page.
 
     ════════════════════════════════════════════════════════════════════════
@@ -891,6 +898,8 @@ async def screenshot(
         several of these are given.
     draft_id : str, optional
         Id of an existing draft to re-render, typically after ``edit``.
+    url : str, optional
+        An http(s) page that is already being served, e.g. a ``panel serve`` app.
     name : str, optional
         Short display name for the draft. Only used with ``code``.
     method : {"inline", "server"}, default "inline"
@@ -915,10 +924,10 @@ async def screenshot(
         ``full_page`` is set — plus a note naming what else is on the page and
         whether content continues past the fold.
     """
-    if not snippet_id and not code and not draft_id:
+    if not snippet_id and not code and not draft_id and not url:
         raise ToolError(
-            "Pass code=... to screenshot a new draft, draft_id=... to re-render one you already have, or snippet_id=... "
-            "to screenshot a visualization show() already returned."
+            "Pass code=... to screenshot a new draft, draft_id=... to re-render one you already have, snippet_id=... "
+            "to screenshot a visualization show() already returned, or url=... for an app that is already running."
         )
 
     await _ensure_client_ready(ctx)
@@ -939,11 +948,7 @@ async def screenshot(
             raise ToolError(f"Screenshot failed: {error.removeprefix(BROWSER_UNAVAILABLE_PREFIX)}")
         if error:
             return _draft_failure("render", error)
-        reminder = render_prompt(SCREENSHOT, "draft_review")
-        if new_draft_id:
-            # Appended rather than templated in, so the id travels with the
-            # picture it belongs to and `show` never needs the code resent.
-            reminder = f"{reminder}\n\nDraft id for this image: {new_draft_id}"
+        reminder = _draft_reminder(new_draft_id)
     elif draft_id:
         # Re-render of a draft that already exists, picking up any edits. The GET
         # path works unchanged because get_snippet does not filter drafts out.
@@ -951,7 +956,12 @@ async def screenshot(
         if error:
             # Still a draft, so still the model's problem rather than the user's.
             return _draft_failure("render", error)
-        reminder = f"{render_prompt(SCREENSHOT, 'draft_review')}\n\nDraft id for this image: {draft_id}"
+        reminder = _draft_reminder(draft_id)
+    elif url:
+        capture, error, captured = await asyncio.to_thread(_client.screenshot_url, url, width=width, height=height, full_page=full_page, do=do)
+        if error:
+            raise ToolError(f"Screenshot failed: {error}")
+        reminder = f"Captured {url} as it is served; nothing was stored, so there is no draft to edit or show."
     else:
         # Capture the existing snippet's rendered /view page as a PNG.
         # The endpoint 404s if the id is unknown.
@@ -985,6 +995,28 @@ async def screenshot(
     return ToolResult(content=content)
 
 
+# The full review advice goes out with the first draft of a server session;
+# after that one line carries the id, since the advice has not changed.
+_draft_review_given = False
+
+
+def _draft_reminder(draft_id: str) -> str:
+    """Return what to do next with draft *draft_id*: the whole review advice once, then one line."""
+    global _draft_review_given
+    if _draft_review_given and draft_id:
+        return f'Draft id: {draft_id} (not shown to the user) — show(draft_id="{draft_id}") to hand it over, or edit + screenshot(draft_id="{draft_id}") to revise.'
+    _draft_review_given = True
+    # Appended rather than templated in, so the id travels with the picture it
+    # belongs to and `show` never needs the code resent.
+    review = render_prompt(SCREENSHOT, "draft_review")
+    return f"{review}\n\nDraft id for this image: {draft_id}" if draft_id else review
+
+
+#: Controls named in a capture report; a busy app has dozens and the first few
+#: show what kind of thing can be clicked.
+_MAX_CONTROLS_LISTED = 12
+
+
 def _capture_report(capture: Capture) -> str:
     """Name what could be acted on, and what is not in the images, if anything.
 
@@ -1006,7 +1038,11 @@ def _capture_report(capture: Capture) -> str:
 
     if capture.controls:
         example = capture.controls[0]
-        notes.append(f"CONTROLS: {', '.join(capture.controls)}. " f"""Call screenshot(do=[{{"click": "{example}"}}]) to act on one.""")
+        listed = ", ".join(capture.controls[:_MAX_CONTROLS_LISTED])
+        extra = len(capture.controls) - _MAX_CONTROLS_LISTED
+        if extra > 0:
+            listed += f", +{extra} more"
+        notes.append(f"CONTROLS: {listed}. " f"""Call screenshot(do=[{{"click": "{example}"}}]) to act on one.""")
 
     if capture.total_tiles > capture.captured_tiles:
         more = capture.total_tiles - capture.captured_tiles
