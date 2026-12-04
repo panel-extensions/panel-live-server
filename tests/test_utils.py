@@ -229,6 +229,38 @@ class TestUtils:
         with pytest.raises(ValueError, match="Syntax error"):
             extract_last_expression(code)
 
+    def test_extract_last_expression_same_line_as_statements(self):
+        """Statements before the last expression on its own line stay statements (`a; b` on one line)."""
+        statements, expr = extract_last_expression("hits = [1, 2]\nprint(len(hits)); hits[:1]")
+
+        assert expr == "hits[:1]"
+        namespace = {}
+        exec(statements, namespace)  # noqa: S102
+        assert eval(expr, namespace) == [1]  # noqa: S307
+
+    def test_extract_last_expression_several_on_one_line(self):
+        """`a = 1; b = 2; a + b` keeps both assignments and returns only `a + b`."""
+        statements, expr = extract_last_expression("a = 1; b = 2; a + b")
+
+        assert expr == "a + b"
+        namespace = {}
+        exec(statements, namespace)  # noqa: S102
+        assert eval(expr, namespace) == 3  # noqa: S307
+
+    def test_extract_last_expression_multiline_expression(self):
+        """A parenthesised expression spanning lines is returned whole."""
+        statements, expr = extract_last_expression("x = 1\n(x +\n 2)")
+
+        assert statements == "x = 1"
+        assert expr == "(x +\n 2)"
+
+    def test_extract_last_expression_non_ascii_before_expression(self):
+        """Column offsets are UTF-8 bytes; a non-ASCII string earlier on the line must not shift the split."""
+        statements, expr = extract_last_expression('s = "é→"; len(s)')
+
+        assert statements == 's = "é→"'
+        assert expr == "len(s)"
+
     def test_validate_code_valid(self):
         """Test validate_code with valid Python code."""
         code = "x = 1\ny = 2\nz = x + y"
