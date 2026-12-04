@@ -154,9 +154,13 @@ def resolve_pls_command() -> str:
     venv that happens to shadow it. So the interpreter running this command is
     what gets registered, with PATH as the fallback for odd launch setups.
     """
-    alongside = Path(sys.executable).parent / ("pls.exe" if sys.platform == "win32" else "pls")
-    if alongside.exists():
-        return str(alongside)
+    name = "pls.exe" if sys.platform == "win32" else "pls"
+    env = Path(sys.executable).parent
+    # conda and pixi environments on Windows keep python.exe at the environment
+    # root and console scripts in Scripts\
+    for alongside in (env / name, env / "Scripts" / name):
+        if alongside.exists():
+            return str(alongside)
     found = shutil.which("pls")
     if not found:
         raise InstallError("Could not find `pls`. Pass --command to specify it explicitly.")
