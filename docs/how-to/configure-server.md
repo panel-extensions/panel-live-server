@@ -21,6 +21,7 @@ required for local use.
 | Database | `~/.panel-live-server/snippets/snippets.db` | SQLite database path |
 | Max restarts | `3` | Maximum automatic restarts on failure |
 | Draft retention | `24` hours | How long a draft the AI has not shown you is kept before being swept. Set with `PANEL_LIVE_SERVER_DRAFT_RETENTION_HOURS`. |
+| Screenshot URL hosts | `localhost,127.0.0.1,::1` | Hosts `screenshot(url=...)` may load, checked before loading and again on the page it lands on after redirects and `do` steps. Set with `PANEL_LIVE_SERVER_SCREENSHOT_URL_HOSTS`. `*` allows any host: the headless browser runs on your machine, with its network access, so a prompt could then load pages on your local network or a cloud metadata address and read them back as a screenshot. Pages the browser loads along the way (images, scripts, fetches) are not checked. |
 | AI instructions | built-in | Prompts sent to the AI in MCP mode. Override per section with `pls mcp --prompts <file>`. |
 
 ---

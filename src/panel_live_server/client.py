@@ -222,6 +222,30 @@ class DisplayClient:
         png, error, diags, _ = self._screenshot_request("GET", snippet_id, params=params)
         return png, error, diags
 
+    def screenshot_url(
+        self,
+        url: str,
+        width: int | None = None,
+        height: int | None = None,
+        full_page: bool = False,
+        do: list | None = None,
+    ) -> ScreenshotResult:
+        """Screenshot a page this server did not render, e.g. an app already running under ``panel serve``.
+
+        Returns
+        -------
+        ScreenshotResult
+            ``(capture, None, diagnostics)`` on success, or
+            ``(None, error_message, {})`` on failure.
+        """
+        params: dict[str, str | int] = {"url": url, "full_page": str(full_page).lower(), "do": json.dumps(do) if do else ""}
+        if width:
+            params["width"] = width
+        if height:
+            params["height"] = height
+        png, error, diags, _ = self._screenshot_request("GET", url, params=params)
+        return png, error, diags
+
     def screenshot_code(
         self,
         code: str,

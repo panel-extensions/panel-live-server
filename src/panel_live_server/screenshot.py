@@ -43,6 +43,7 @@ import math
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from panel_live_server.config import get_config
@@ -433,6 +434,7 @@ class _BrowserManager:
         max_tiles: int = 4,
         max_actions: int = _MAX_ACTIONS,
         console_sink: list[str] | None = None,
+        url_check: Callable[[str], str] | None = None,
     ) -> Capture:
         """Load ``url`` in a fresh browser context, run ``do``, and screenshot it.
 
@@ -467,6 +469,7 @@ class _BrowserManager:
             # Use "load" rather than "networkidle": Panel's ``server`` method keeps
             # a live Bokeh websocket open, so the network never goes idle.
             await page.goto(url, wait_until="load", timeout=timeout_ms)
+            _check_landed(page, url_check)
 
             # Best-effort wait for Panel/Bokeh content to mount.
             try:
@@ -479,6 +482,7 @@ class _BrowserManager:
 
             for step in steps:
                 await self._perform(page, step)
+                _check_landed(page, url_check)
                 # A step can re-lay-out and, for Bokeh, redraw from scratch —
                 # same reasoning as the settle after the initial load.
                 await page.wait_for_timeout(settle_ms)
@@ -648,6 +652,17 @@ class _BrowserManager:
 _manager = _BrowserManager()
 
 
+def _check_landed(page, url_check: Callable[[str], str] | None) -> None:
+    """Stop if the page ended up somewhere ``url_check`` refuses.
+
+    The requested URL is checked before the browser starts, but a redirect or a
+    clicked link can still leave it. This cannot undo the request that got
+    there; it keeps what was loaded out of the reply.
+    """
+    if url_check is not None and (problem := url_check(page.url)):
+        raise ActionError(f"The page went to {page.url}, which screenshot may not load: {problem}")
+
+
 async def capture_pages(
     url: str,
     *,
@@ -660,6 +675,7 @@ async def capture_pages(
     max_tiles: int = 4,
     max_actions: int = _MAX_ACTIONS,
     console_sink: list[str] | None = None,
+    url_check: Callable[[str], str] | None = None,
 ) -> Capture:
     """Screenshot ``url`` using a shared headless browser.
 
@@ -687,6 +703,11 @@ async def capture_pages(
     console_sink : list[str], optional
         If given, browser console messages and uncaught page errors observed
         during the capture are appended to it.
+    url_check : callable, optional
+        Called with the page's URL after loading and after each step; a
+        non-empty return is the reason that URL is not allowed, and the
+        capture stops with :class:`ActionError` before any image is taken.
+        Catches a redirect or a clicked link that leaves the allowed hosts.
 
     Returns
     -------
@@ -712,6 +733,7 @@ async def capture_pages(
         max_tiles=max_tiles,
         max_actions=max_actions,
         console_sink=console_sink,
+        url_check=url_check,
     )
 
 
