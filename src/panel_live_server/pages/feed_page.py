@@ -106,9 +106,8 @@ def feed_page():
         )
 
         # JavaScript callback to copy code to clipboard
-        code_escaped = display_code.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$")
         copy_button.js_on_click(
-            args={"code": code_escaped},
+            args={"code": display_code},
             code="""
             navigator.clipboard.writeText(code)
         """,
