@@ -46,7 +46,7 @@ terminal. By the end, `pls --version` will print the installed version.
 
     ```powershell
     pixi run where.exe pls
-    # typically: .pixi\envs\default\Library\bin\pls.exe
+    # typically: .pixi\envs\default\Scripts\pls.exe
     ```
 
 === "uv"
@@ -153,12 +153,17 @@ The `[pydata]` extra adds the wider PyData ecosystem on top:
 pls --version
 ```
 
-You should see the installed version printed. If the command is not found, ensure your uv tools
-directory is on your PATH, run `uv tool update-shell` and restart your terminal.
+You should see the installed version printed. For pixi, run `pixi run pls --version` in your project.
+If the command is not found, follow the [PATH troubleshooting steps](../how-to/troubleshooting.md#the-pls-command-is-not-found)
+for your operating system and installation method.
 
 ---
 
 ## Connect to your MCP client
+
+Use the absolute path you found above for your operating system. In JSON configurations,
+escape Windows backslashes (for example, `"command": "C:\\Users\\your-name\\venv\\Scripts\\pls.exe"`).
+If you installed with pixi, run the registration commands through `pixi run` from your project.
 
 === "VS Code"
 
@@ -186,7 +191,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
 === "Cursor"
@@ -209,7 +214,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
     Open Cursor Settings → MCP and verify the green dot. Use Agent mode in chat.
@@ -243,7 +248,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
     Restart Claude Desktop.
@@ -268,7 +273,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `/path/to/pls` with the path printed by `which pls` above,
+        Replace `/path/to/pls` with the absolute path you found during installation,
         e.g. `claude mcp add panel-live-server -- /home/user/.local/bin/pls mcp`
 
     If the server is already registered, remove it first with
@@ -302,7 +307,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
     Open the MCP servers panel (hammer icon) in Cascade and confirm it's running.
@@ -332,7 +337,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
     Open Cline's MCP Servers panel and confirm panel-live-server is connected.
@@ -361,7 +366,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
     Restart the IDE, or reopen Junie's MCP settings, for the change to take effect.
@@ -387,7 +392,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
     Restart the Gemini CLI for the change to take effect.
@@ -412,7 +417,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
     !!! note "Two possible locations"
@@ -443,7 +448,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
     Reload Kiro, or open the MCP panel, for the change to take effect.
@@ -472,7 +477,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `"command": "/path/to/pls"` with the path printed by `which pls` above,
+        Replace `"command": "/path/to/pls"` with the absolute path you found during installation,
         e.g. `"command": "/home/user/.local/bin/pls"`
 
     Run `/mcp show` in the Copilot CLI to confirm panel-live-server is connected.
@@ -500,7 +505,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `/path/to/pls` with the path printed by `which pls` above,
+        Replace `/path/to/pls` with the absolute path you found during installation,
         e.g. `"command": ["/home/user/.local/bin/pls", "mcp"]`
 
     Reload the window for the change to take effect.
@@ -520,7 +525,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `/path/to/pls` with the path printed by `which pls` above,
+        Replace `/path/to/pls` with the absolute path you found during installation,
         e.g. `command = "/home/user/.local/bin/pls"`
 
     Restart the Codex CLI for the change to take effect.
@@ -544,7 +549,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `/path/to/pls` with the path printed by `which pls` above,
+        Replace `/path/to/pls` with the absolute path you found during installation,
         e.g. `command = "/home/user/.local/bin/pls"`
 
     Restart Vibe for the change to take effect.
@@ -561,7 +566,7 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     ```
 
     !!! warning "Use your absolute path"
-        Replace `/path/to/pls` with the path printed by `which pls` above,
+        Replace `/path/to/pls` with the absolute path you found during installation,
         e.g. `/home/user/.local/bin/pls mcp --transport http --port 8001`
 
     **Terminal 2**: tunnel for the MCP server:
@@ -570,7 +575,8 @@ directory is on your PATH, run `uv tool update-shell` and restart your terminal.
     cloudflared tunnel --url http://localhost:8001
     ```
 
-    **Terminal 3**: tunnel for the Panel server:
+    **Terminal 3**: tunnel for the Panel server. Run `pls status` from the same environment
+    as Terminal 1 and substitute the reported Panel port for `5077`:
 
     ```bash
     cloudflared tunnel --url http://localhost:5077
@@ -607,6 +613,8 @@ Once connected, ask your AI: *"Show me a scatter plot of this data using the sho
 
 === "REST API"
 
+    Use the Panel server address reported by `pls status`. This example assumes port `5077`.
+
     ```python
     import requests
 
@@ -624,7 +632,7 @@ Once connected, ask your AI: *"Show me a scatter plot of this data using the sho
 === "Standalone"
 
     ```bash
-    /path/to/pls serve
+    /path/to/pls serve --port 5077
     # Open http://localhost:5077/add in your browser
     ```
 
@@ -728,3 +736,4 @@ No server restart is needed, the package is available immediately the next time 
 
 - **[Use the standalone server](standalone-server.md)**: create, view, and manage visualizations
 - **[Use the MCP server](mcp-server.md)**: enable AI assistants to render visualizations in your IDE
+- **[Troubleshoot issues](../how-to/troubleshooting.md)**: resolve installation, MCP connection, or browser problems
