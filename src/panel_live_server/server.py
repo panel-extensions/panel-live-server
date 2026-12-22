@@ -40,6 +40,7 @@ SHOW_TEMPLATE_PATH = Path(__file__).parent / "templates" / "show.html"
 # Global instances
 _manager: PanelServerManager | None = None
 _client: DisplayClient | None = None
+_readiness: asyncio.Task[None] | None = None
 
 # Validation cache: (code, method) → result dict. Session-scoped; reset on restart.
 _validation_cache: dict[tuple[str, str], dict] = {}
@@ -299,8 +300,9 @@ signal.signal(signal.SIGTERM, _sigterm_handler)
 @asynccontextmanager
 async def app_lifespan(app):
     """MCP server lifespan - eagerly start the Panel server."""
-    global _manager, _client
+    global _manager, _client, _cleaned_up
 
+    _cleaned_up = False
     logger.info("Starting Panel Live Server...")
     _manager, _client = _start_panel_server()
 
@@ -328,6 +330,8 @@ async def app_lifespan(app):
     try:
         yield
     finally:
+        if _readiness and not _readiness.done():
+            await asyncio.gather(_readiness, return_exceptions=True)
         _cleanup()
 
 
@@ -409,30 +413,33 @@ async def _sync_display_port(manager: PanelServerManager) -> None:
 
 
 async def _ensure_client_ready(ctx: Context | None) -> None:
-    """Lazily start the Panel server if not running, then verify health. Raises ToolError on failure."""
+    """Share one health check and recovery across concurrent tool calls."""
+    global _readiness
+    if _readiness is None or _readiness.done():
+        _readiness = asyncio.create_task(_check_display())
+    # Cancelling one caller must not cancel another caller's restart.
+    await asyncio.shield(_readiness)
+
+
+async def _check_display() -> None:
+    """Recover before sending a request. Never replay a submitted operation."""
     global _manager, _client
-
-    if not _client:
-        logger.warning("Panel Live Server client is not initialized — attempting lazy startup")
-        _manager, _client = _start_panel_server()
-        if _manager:
-            await _sync_display_port(_manager)
+    if _client is None:
+        _manager, _client = await asyncio.to_thread(_start_panel_server)
+        if _manager and _client:
             atexit.register(_cleanup)
-
-    if not _client:
-        config = get_config()
-        raise ToolError(f"Panel Live Server is not running. Restart the MCP server. Ensure port {config.port} is not already in use.")
-
-    if not _client.is_healthy():
-        if ctx:
-            await ctx.info("Panel Live Server is not healthy, attempting restart...")
-        if _manager and _manager.restart():
             await _sync_display_port(_manager)
-            _client.close()
-            _client = DisplayClient(base_url=_manager.get_base_url())
-        else:
-            config = get_config()
-            raise ToolError(f"Panel Live Server is not healthy and failed to restart. Check port {config.port} or set PANEL_LIVE_SERVER_PORT to a free port.")
+            return
+        raise ToolError(f"Panel Live Server is not running. Check port {get_config().port} or set PANEL_LIVE_SERVER_PORT to a free port.")
+
+    if await asyncio.to_thread(_client.is_healthy):
+        return
+    if _manager and await asyncio.to_thread(_manager.restart):
+        _client.close()
+        _client = DisplayClient(base_url=_manager.get_base_url())
+        await _sync_display_port(_manager)
+        return
+    raise ToolError(f"Display server recovery failed on port {get_config().port}. Check the server logs and PANEL_LIVE_SERVER_PORT, then restart the MCP server.")
 
 
 @mcp.tool(name="show", app=AppConfig(resource_uri=SHOW_RESOURCE_URI))
