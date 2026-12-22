@@ -30,6 +30,19 @@ def compatible_health(response: requests.Response) -> bool:
     return isinstance(data, dict) and data.get("status") == "healthy" and data.get("prefix") == sys.prefix
 
 
+def port_in_use(host: str, port: int) -> bool:
+    """Check whether a display server can bind this address."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        # Match Tornado on POSIX so TIME_WAIT after a crash does not force a new URL.
+        if os.name != "nt":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((host, port))
+            return False
+        except OSError:
+            return True
+
+
 class PanelServerManager:
     """Manages the Panel server subprocess."""
 
@@ -98,12 +111,7 @@ class PanelServerManager:
 
     def _is_port_in_use(self) -> bool:
         """Check if the configured port is already in use."""
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind((self.host, self.port))
-                return False
-            except OSError:
-                return True
+        return port_in_use(self.host, self.port)
 
     def _try_recover_stale_server(self) -> bool:
         """Reuse compatible servers. Never signal a PID discovered by port."""
