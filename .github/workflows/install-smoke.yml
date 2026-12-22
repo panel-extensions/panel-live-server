@@ -1,0 +1,49 @@
+name: Fresh installation
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "pyproject.toml"
+      - "scripts/smoke_install.py"
+      - ".github/workflows/install-smoke.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build wheel and create a clean virtual environment
+        shell: bash
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python -m venv .smoke
+          python -c "import pathlib, sys; print(pathlib.Path('.smoke').resolve() / ('Scripts' if sys.platform == 'win32' else 'bin'))" >> "$GITHUB_PATH"
+      - name: Resolve supported dependencies and install Chromium
+        shell: bash
+        run: |
+          if [[ "${{ matrix.python }}" == "3.13" ]]; then
+            python -m pip install dist/*.whl "fastmcp==3.1.*"
+          else
+            python -m pip install dist/*.whl
+          fi
+          python -m pip check
+          pls install-browser
+      - name: Exercise installed MCP tools
+        run: python -I scripts/smoke_install.py
