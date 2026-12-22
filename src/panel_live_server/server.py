@@ -25,7 +25,7 @@ from mcp.types import TextContent
 
 from panel_live_server import diagnostics
 from panel_live_server.client import BROWSER_UNAVAILABLE_PREFIX, DisplayClient
-from panel_live_server.config import get_config
+from panel_live_server.config import _resolve_external_url, get_config
 from panel_live_server.manager import PanelServerManager
 from panel_live_server.prompts import SCREENSHOT, render_instructions, render_prompt
 from panel_live_server.screenshot import Capture, is_browser_installed
@@ -249,6 +249,7 @@ def _start_panel_server() -> tuple[PanelServerManager | None, DisplayClient | No
         port=config.port,
         host=config.host,
         max_restarts=config.max_restarts,
+        allow_fallback=not os.getenv("PANEL_LIVE_SERVER_PORT"),
     )
 
     if not manager.start():
@@ -305,6 +306,7 @@ async def app_lifespan(app):
 
     if _manager:
         atexit.register(_cleanup)
+        await _sync_display_port(_manager)
         feed_url = _externalize_url(f"http://{_manager.host}:{_manager.port}/feed")
         # Print to stderr so it's visible even in stdio MCP mode
         print(f"\n  Panel Live Server is running.\n  Feed: {feed_url}\n", file=sys.stderr, flush=True)  # noqa: T201
@@ -389,6 +391,20 @@ def show_view() -> str:
     return SHOW_TEMPLATE_PATH.read_text(encoding="utf-8")
 
 
+async def _sync_display_port(manager: PanelServerManager) -> None:
+    """Refresh the registered MCP App policy after automatic port selection."""
+    config = get_config()
+    if config.port == manager.port:
+        return
+    config.port = manager.port
+    config.external_url = _resolve_external_url(manager.port)
+    resource = await mcp.get_resource(SHOW_RESOURCE_URI)
+    if resource and resource.meta:
+        csp = resource.meta["ui"]["csp"]
+        csp["connectDomains"] = _build_frame_domains()
+        csp["frameDomains"] = _build_frame_domains()
+
+
 # --- Tools ---
 
 
@@ -400,6 +416,7 @@ async def _ensure_client_ready(ctx: Context | None) -> None:
         logger.warning("Panel Live Server client is not initialized — attempting lazy startup")
         _manager, _client = _start_panel_server()
         if _manager:
+            await _sync_display_port(_manager)
             atexit.register(_cleanup)
 
     if not _client:
@@ -410,11 +427,12 @@ async def _ensure_client_ready(ctx: Context | None) -> None:
         if ctx:
             await ctx.info("Panel Live Server is not healthy, attempting restart...")
         if _manager and _manager.restart():
+            await _sync_display_port(_manager)
             _client.close()
             _client = DisplayClient(base_url=_manager.get_base_url())
         else:
             config = get_config()
-            raise ToolError(f"Panel Live Server is not healthy and failed to restart. Kill any process on port {config.port} and restart the MCP server.")
+            raise ToolError(f"Panel Live Server is not healthy and failed to restart. Check port {config.port} or set PANEL_LIVE_SERVER_PORT to a free port.")
 
 
 @mcp.tool(name="show", app=AppConfig(resource_uri=SHOW_RESOURCE_URI))

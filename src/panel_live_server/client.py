@@ -12,6 +12,7 @@ import logging
 import requests  # type: ignore[import-untyped]
 
 from panel_live_server import diagnostics, screenshot
+from panel_live_server.manager import compatible_health
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +60,8 @@ class DisplayClient:
             True if server responds to health check, False otherwise
         """
         try:
-            response = self.session.get(f"{self.base_url}/api/health", timeout=2)
-            return response.status_code == 200
+            response = self.session.get(f"{self.base_url}/api/health", timeout=2, allow_redirects=False)
+            return compatible_health(response)
         except requests.RequestException:
             return False
 

@@ -6,14 +6,12 @@ startup, health checks, and shutdown.
 
 import logging
 import os
-import signal
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-import psutil
 import requests  # type: ignore[import-untyped]
 
 from panel_live_server.utils import prepend_env_dll_paths
@@ -21,20 +19,28 @@ from panel_live_server.utils import prepend_env_dll_paths
 logger = logging.getLogger(__name__)
 
 
-def _force_kill_pid(pid: int) -> bool:
-    """Force-kill a process by PID using psutil (cross-platform).
-
-    Returns True if the process was killed or already gone, False if
-    we lack permission.
-    """
-    try:
-        psutil.Process(pid).kill()
-    except psutil.NoSuchProcess:
-        pass  # Already gone (ZombieProcess is a subclass, also caught here)
-    except psutil.AccessDenied:
-        logger.error(f"No permission to force-kill process (PID {pid})")
+def compatible_health(response: requests.Response) -> bool:
+    """Only trust a healthy display server from this Python environment."""
+    if response.status_code != 200:
         return False
-    return True
+    try:
+        data = response.json()
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("status") == "healthy" and data.get("prefix") == sys.prefix
+
+
+def port_in_use(host: str, port: int) -> bool:
+    """Check whether a display server can bind this address."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        # Match Tornado on POSIX so TIME_WAIT after a crash does not force a new URL.
+        if os.name != "nt":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((host, port))
+            return False
+        except OSError:
+            return True
 
 
 class PanelServerManager:
@@ -46,6 +52,7 @@ class PanelServerManager:
         port: int = 5077,
         host: str = "localhost",
         max_restarts: int = 3,
+        allow_fallback: bool = False,
     ):
         """Initialize the Panel server manager.
 
@@ -59,10 +66,13 @@ class PanelServerManager:
             Host address for Panel server
         max_restarts : int
             Maximum number of restart attempts
+        allow_fallback : bool
+            Select a free port if the automatic default is occupied.
         """
         self.db_path = db_path
         self.port = port
         self.host = host
+        self.allow_fallback = allow_fallback
         self.max_restarts = max_restarts
         self.process: subprocess.Popen | None = None
         self.restart_count = 0
@@ -101,109 +111,14 @@ class PanelServerManager:
 
     def _is_port_in_use(self) -> bool:
         """Check if the configured port is already in use."""
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind((self.host, self.port))
-                return False
-            except OSError:
-                return True
+        return port_in_use(self.host, self.port)
 
     def _try_recover_stale_server(self) -> bool:
-        """Try to recover from a stale server occupying the port.
-
-        If the port is in use, checks whether the existing server is healthy.
-        - If healthy (whether or not we own the subprocess): adopt it. The Panel
-          server is treated as a shared singleton, so multiple MCP instances
-          (e.g. the desktop UI client and the Cowork agent client) can each
-          connect to the same server instead of racing for the port. Only one
-          process can bind 5077; every other instance must adopt it or it ends
-          up permanently unusable with ``_client = None``.
-        - If unhealthy (zombie): find and kill the stale process so ``start()``
-          can launch a fresh one.
-
-        Returns
-        -------
-        bool
-            True if a healthy server is available on the port to adopt,
-            False otherwise.
-        """
-        # First check if the existing server responds to health checks
+        """Reuse compatible servers. Never signal a PID discovered by port."""
         try:
-            response = requests.get(f"http://{self.host}:{self.port}/api/health", timeout=3)
-            if response.status_code == 200:
-                if self.process is not None and self.process.poll() is None:
-                    # We own this process — it is still running from this session.
-                    logger.info(f"Found healthy Panel server already running on port {self.port}")
-                    return True
-                # Healthy but unowned: adopt only if it runs in our own environment (a missing/unparsable prefix falls back to adopting any healthy server).
-                try:
-                    other_prefix = response.json().get("prefix")
-                except ValueError:
-                    other_prefix = None
-                if other_prefix in (None, sys.prefix):
-                    logger.info(f"Adopting healthy Panel server already running on port {self.port} (owned by another instance).")
-                    return True
-                logger.error(
-                    f"Port {self.port} is held by a Panel server from a different Python "
-                    f"environment ({other_prefix}); this one runs in {sys.prefix}. "
-                    f"Snippets would execute against the wrong packages, so it will not be "
-                    f"adopted. Set PANEL_LIVE_SERVER_PORT to a free port, or stop that server."
-                )
-                return False
+            return compatible_health(requests.get(f"{self.get_base_url()}/api/health", timeout=3, allow_redirects=False))
         except requests.RequestException:
-            pass
-
-        # Port is occupied but server is unresponsive — try to find and kill it
-        logger.warning(f"Port {self.port} is occupied by an unresponsive process, attempting cleanup")
-        stale_pid = self._find_pid_on_port()
-        if stale_pid:
-            logger.info(f"Killing stale Panel server process (PID {stale_pid})")
-            try:
-                os.kill(stale_pid, signal.SIGTERM)
-                for _ in range(10):
-                    time.sleep(0.5)
-                    if not self._is_port_in_use():
-                        logger.info(f"Stale process (PID {stale_pid}) cleaned up successfully")
-                        return False
-                if not _force_kill_pid(stale_pid):
-                    return False  # Can't free the port
-                time.sleep(1)
-            except ProcessLookupError:
-                pass  # Already dead
-            except PermissionError:
-                logger.error(f"No permission to kill stale process (PID {stale_pid})")
-                return False
-
-        if self._is_port_in_use():
-            logger.error(f"Cannot free port {self.port} — another process is using it")
             return False
-
-        return False
-
-    def _find_pid_on_port(self) -> int | None:
-        """Find the PID of a process listening on the configured port.
-
-        Uses psutil for cross-platform compatibility. The system-wide
-        ``psutil.net_connections()`` needs root on macOS and raises
-        ``AccessDenied``, which left a stuck server's port impossible to free; the
-        stale server is always one of our own processes, whose sockets can be
-        listed without privileges, so fall back to asking each process.
-        """
-        try:
-            for conn in psutil.net_connections(kind="tcp"):
-                if conn.laddr and conn.laddr.port == self.port and conn.status == psutil.CONN_LISTEN:
-                    return conn.pid
-            return None
-        except psutil.AccessDenied:
-            pass
-        for proc in psutil.process_iter():
-            try:
-                conns = proc.net_connections(kind="tcp") if hasattr(proc, "net_connections") else proc.connections(kind="tcp")
-            except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
-                continue
-            if any(c.laddr and c.laddr.port == self.port and c.status == psutil.CONN_LISTEN for c in conns):
-                return proc.pid
-        return None
 
     def start(self) -> bool:
         """Start the Panel server subprocess.
@@ -214,18 +129,23 @@ class PanelServerManager:
             True if started successfully, False otherwise
         """
         if self.process and self.process.poll() is None:
-            logger.info("Panel server is already running")
-            return True
+            if self.is_healthy():
+                return True
+            # Only this Popen handle proves ownership of a stale subprocess.
+            self.stop()
 
-        # Check if port is already in use (stale process from previous session)
         if self._is_port_in_use():
             if self._try_recover_stale_server():
-                # A healthy server is already running, adopt it
+                self.restart_count = 0
                 return True
-            # Stale server was cleaned up or port was freed, continue with startup
             if self._is_port_in_use():
-                logger.error(f"Port {self.port} is still in use, cannot start Panel server")
-                return False
+                if not self.allow_fallback:
+                    logger.error("Port %s is occupied. Set PANEL_LIVE_SERVER_PORT to a free port.", self.port)
+                    return False
+                with socket.socket() as sock:
+                    sock.bind((self.host, 0))
+                    self.port = sock.getsockname()[1]
+                logger.warning("Default port unavailable. Using %s", self.get_base_url())
 
         try:
             # Get path to app.py
@@ -281,8 +201,8 @@ class PanelServerManager:
 
         while time.time() - start_time < timeout:
             try:
-                response = requests.get(f"{base_url}/api/health", timeout=2)
-                if response.status_code == 200:
+                response = requests.get(f"{base_url}/api/health", timeout=2, allow_redirects=False)
+                if compatible_health(response):
                     return True
             except requests.RequestException:
                 pass  # Server not ready yet
@@ -310,8 +230,8 @@ class PanelServerManager:
 
         try:
             base_url = f"http://{self.host}:{self.port}"
-            response = requests.get(f"{base_url}/api/health", timeout=2)
-            return response.status_code == 200
+            response = requests.get(f"{base_url}/api/health", timeout=2, allow_redirects=False)
+            return compatible_health(response)
         except requests.RequestException:
             return False
 
