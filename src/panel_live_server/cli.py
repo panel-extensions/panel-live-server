@@ -88,6 +88,18 @@ def main_callback(
 
 
 @app.command()
+def doctor() -> None:
+    """Diagnose installation, MCP imports, Chromium, and the display server."""
+    from panel_live_server.doctor import diagnose  # noqa: PLC0415
+
+    lines = diagnose()
+    for line in lines:
+        typer.echo(line)
+    if any(line.startswith("FAIL") for line in lines):
+        raise typer.Exit(1)
+
+
+@app.command()
 def serve(
     port: int | None = typer.Option(
         None,
