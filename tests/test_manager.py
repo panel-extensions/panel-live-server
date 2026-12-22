@@ -1,88 +1,14 @@
 """Tests for Panel server subprocess management."""
 
 import os
+import socket
 import sys
 from types import SimpleNamespace
 
 import pytest
 
 import panel_live_server.manager as manager_module
-from panel_live_server.manager import PanelServerManager, _force_kill_pid
-
-# ---------------------------------------------------------------------------
-# Shared fake-psutil helpers
-# ---------------------------------------------------------------------------
-
-
-class FakeNoSuchProcess(Exception):
-    pass
-
-
-class FakeAccessDenied(Exception):
-    pass
-
-
-class FakeZombieProcess(FakeNoSuchProcess):
-    pass
-
-
-def _make_fake_psutil(*, kill_side_effect=None):
-    """Build a fake psutil namespace with a configurable Process.kill()."""
-
-    class FakeProcess:
-        def __init__(self, pid):
-            self.pid = pid
-
-        def kill(self):
-            if kill_side_effect is not None:
-                raise kill_side_effect(self.pid)
-
-    return SimpleNamespace(
-        Process=FakeProcess,
-        NoSuchProcess=FakeNoSuchProcess,
-        AccessDenied=FakeAccessDenied,
-        ZombieProcess=FakeZombieProcess,
-    )
-
-
-@pytest.fixture()
-def _patch_psutil(monkeypatch):
-    """Patch the top-level psutil import in manager_module for tests."""
-
-    def _patch(*, kill_side_effect=None):
-        fake = _make_fake_psutil(kill_side_effect=kill_side_effect)
-        monkeypatch.setattr(manager_module, "psutil", fake)
-        return fake
-
-    return _patch
-
-
-# ---------------------------------------------------------------------------
-# _force_kill_pid
-# ---------------------------------------------------------------------------
-
-
-class TestForceKillPid:
-    def test_returns_true_on_success(self, _patch_psutil):
-        _patch_psutil()
-        assert _force_kill_pid(1234) is True
-
-    def test_returns_true_on_no_such_process(self, _patch_psutil):
-        _patch_psutil(kill_side_effect=FakeNoSuchProcess)
-        assert _force_kill_pid(1234) is True
-
-    def test_returns_true_on_zombie(self, _patch_psutil):
-        _patch_psutil(kill_side_effect=FakeZombieProcess)
-        assert _force_kill_pid(1234) is True
-
-    def test_returns_false_on_access_denied(self, _patch_psutil):
-        _patch_psutil(kill_side_effect=FakeAccessDenied)
-        assert _force_kill_pid(1234) is False
-
-
-# ---------------------------------------------------------------------------
-# PanelServerManager._build_subprocess_env
-# ---------------------------------------------------------------------------
+from panel_live_server.manager import PanelServerManager
 
 
 def test_build_subprocess_env_prepends_environment_paths(monkeypatch, tmp_path):
@@ -167,63 +93,30 @@ def test_try_recover_refuses_different_environment_server(monkeypatch, tmp_path)
     assert killed == []  # not our env, but not force-killed either
 
 
-def test_try_recover_adopts_owned_running_server(monkeypatch, tmp_path):
-    """A healthy server we started ourselves is also reported as available."""
-    manager = PanelServerManager(db_path=tmp_path / "snippets.db", port=5090, host="127.0.0.1")
-    manager.process = SimpleNamespace(poll=lambda: None)  # we own a live subprocess
-
-    monkeypatch.setattr(manager_module.requests, "get", lambda *a, **kw: SimpleNamespace(status_code=200))
-
-    killed = []
-    monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append((pid, sig)))
-
-    assert manager._try_recover_stale_server() is True
-    assert killed == []
-
-
-def test_try_recover_unhealthy_handles_access_denied(monkeypatch, tmp_path, _patch_psutil):
-    """AccessDenied during force-kill of stale process should not raise."""
-    _patch_psutil(kill_side_effect=FakeAccessDenied)
-
-    manager = PanelServerManager(db_path=tmp_path / "snippets.db", port=5090, host="127.0.0.1")
-
-    def _raise_request_exception(*args, **kwargs):
-        raise manager_module.requests.RequestException("unhealthy")
-
-    monkeypatch.setattr(manager_module.requests, "get", _raise_request_exception)
-    monkeypatch.setattr(manager, "_find_pid_on_port", lambda: 9876)
-    monkeypatch.setattr(manager, "_is_port_in_use", lambda: True)
-    monkeypatch.setattr(manager_module.time, "sleep", lambda _: None)
-    monkeypatch.setattr(os, "kill", lambda pid, sig: None)
-
-    assert manager._try_recover_stale_server() is False
+@pytest.mark.parametrize("automatic", [True, False])
+def test_unrelated_listener_is_preserved(tmp_path, monkeypatch, automatic):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        manager = PanelServerManager(tmp_path / "db", port, "127.0.0.1", allow_fallback=automatic)
+        monkeypatch.setattr(manager_module.requests, "get", lambda *a, **kw: _health_response(None))
+        monkeypatch.setattr(manager_module.subprocess, "Popen", lambda *a, **kw: object())
+        monkeypatch.setattr(manager, "_wait_for_health", lambda: True)
+        assert manager.start() is automatic
+        assert (manager.port != port) is automatic
+        assert manager._build_subprocess_env()["PANEL_LIVE_SERVER_PORT"] == str(manager.port)
+        with socket.create_connection(listener.getsockname(), timeout=1):
+            pass
 
 
-def test_find_pid_on_port_falls_back_when_net_connections_is_denied(monkeypatch, tmp_path):
-    """macOS refuses the system-wide socket list to non-root users; ask each process instead."""
-    listen = SimpleNamespace(laddr=SimpleNamespace(port=5090), status="LISTEN")
-    other = SimpleNamespace(laddr=SimpleNamespace(port=1234), status="LISTEN")
-
-    class Proc:
-        def __init__(self, pid, conns):
-            self.pid, self._conns = pid, conns
-
-        def net_connections(self, kind):
-            if self._conns is None:
-                raise FakeAccessDenied()
-            return self._conns
-
-    def _denied(kind):
-        raise FakeAccessDenied()
-
-    fake = SimpleNamespace(
-        net_connections=_denied,
-        process_iter=lambda: [Proc(1, None), Proc(2, [other]), Proc(3, [listen])],
-        CONN_LISTEN="LISTEN",
-        AccessDenied=FakeAccessDenied,
-        NoSuchProcess=FakeNoSuchProcess,
-        ZombieProcess=FakeZombieProcess,
-    )
-    monkeypatch.setattr(manager_module, "psutil", fake)
-    manager = PanelServerManager(db_path=tmp_path / "snippets.db", port=5090, host="127.0.0.1")
-    assert manager._find_pid_on_port() == 3
+def test_stale_owned_child_is_stopped(monkeypatch, tmp_path):
+    manager = PanelServerManager(tmp_path / "db")
+    stopped = []
+    manager.process = SimpleNamespace(poll=lambda: None, terminate=lambda: stopped.append(True), wait=lambda **kw: None)
+    monkeypatch.setattr(manager, "is_healthy", lambda: False)
+    monkeypatch.setattr(manager, "_is_port_in_use", lambda: False)
+    monkeypatch.setattr(manager_module.subprocess, "Popen", lambda *a, **kw: object())
+    monkeypatch.setattr(manager, "_wait_for_health", lambda: True)
+    assert manager.start()
+    assert stopped == [True]
