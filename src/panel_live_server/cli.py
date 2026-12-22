@@ -4,6 +4,7 @@ import errno
 import json
 import logging
 import os
+import socket
 import sys
 from importlib.metadata import distributions
 from pathlib import Path
@@ -46,6 +47,7 @@ from panel_live_server.install import (
     vscode_config_path,
     windsurf_config_path,
 )
+from panel_live_server.manager import compatible_health
 from panel_live_server.prompts import render_instructions
 from panel_live_server.screenshot import install_browser as _install_browser
 
@@ -136,6 +138,7 @@ def serve(
     else:
         logging.basicConfig(level=logging.INFO)
 
+    automatic = port is None and not os.getenv("PANEL_LIVE_SERVER_PORT")
     if port is None:
         port = default_panel_port()
 
@@ -158,13 +161,22 @@ def serve(
             raise
         url = f"http://{host}:{port}/api/health"
         try:
-            resp = requests.get(url, timeout=2)
-            if resp.status_code == 200:
+            resp = requests.get(url, timeout=2, allow_redirects=False)
+            if compatible_health(resp):
                 typer.echo(f"Panel Live Server is already running at http://{host}:{port}")
                 typer.echo("  Run `pls status` for details.")
                 raise typer.Exit(0)
-        except requests.ConnectionError:
+        except requests.RequestException:
             pass
+        if automatic:
+            with socket.socket() as sock:
+                sock.bind((host, 0))
+                fallback = sock.getsockname()[1]
+            typer.echo(f"Port {port} is busy. Using {fallback} instead.")
+            os.environ["PANEL_LIVE_SERVER_PORT"] = str(fallback)
+            reset_config()
+            app_main(address=host, port=fallback, show=show)
+            return
         typer.echo(f"Error: port {port} is already in use by another process.", err=True)
         typer.echo(f"  Try: pls serve --port {port + 1}", err=True)
         raise typer.Exit(1) from None
@@ -268,12 +280,12 @@ def status(
 
     url = f"http://{host}:{port}/api/health"
     try:
-        resp = requests.get(url, timeout=3)
-        if resp.status_code == 200:
+        resp = requests.get(url, timeout=3, allow_redirects=False)
+        if compatible_health(resp):
             data = resp.json()
             typer.echo(f"Running  http://{host}:{port}/feed  (healthy at {data.get('timestamp', '?')})")
         else:
-            typer.echo(f"Unhealthy  http://{host}:{port}  (status {resp.status_code})")
+            typer.echo(f"Unhealthy or incompatible  http://{host}:{port}  (status {resp.status_code})")
             raise typer.Exit(1)
     except requests.ConnectionError:
         typer.echo(f"Not running  (nothing on {host}:{port})")
