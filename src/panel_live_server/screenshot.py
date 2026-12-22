@@ -428,6 +428,7 @@ class _BrowserManager:
             except ImportError as e:
                 raise PlaywrightUnavailableError(_INSTALL_HINT) from e
 
+            await self._dispose_browser()
             self._playwright = await async_playwright().start()
             try:
                 self._browser = await self._playwright.chromium.launch(headless=True)
@@ -463,7 +464,34 @@ class _BrowserManager:
         # waste of everyone's time.
         steps = check_actions(do, max_actions)
 
-        browser = await self._ensure_browser()
+        for attempt in range(2):
+            browser = await self._ensure_browser()
+            try:
+                return await self._capture_once(browser, url, width, height, full_page, settle_ms, timeout_ms, steps, max_tiles, console_sink)
+            except Exception as exc:
+                # A closed page or a selector timeout alone does not mean the shared browser died.
+                if browser.is_connected() and "connection closed while reading from the driver" not in str(exc).lower():
+                    raise
+                async with self._lock:
+                    if browser is self._browser:
+                        await self._dispose_browser()
+                if steps:
+                    raise RuntimeError("Chromium disconnected. Actions may have run and were not replayed.") from exc
+                if attempt:
+                    raise RuntimeError("Chromium disconnected again after one retry. Check the browser logs.") from exc
+        raise AssertionError("unreachable")
+
+    async def _dispose_browser(self) -> None:
+        """Release both sides of the connection before replacing the driver."""
+        browser, self._browser = self._browser, None
+        if browser is not None:
+            try:
+                await browser.close()
+            except Exception:
+                logger.debug("Chromium already disconnected", exc_info=True)
+        await self._stop_playwright()
+
+    async def _capture_once(self, browser, url, width, height, full_page, settle_ms, timeout_ms, steps, max_tiles, console_sink) -> Capture:
         context = await browser.new_context(viewport={"width": width, "height": height})
         try:
             page = await context.new_page()
