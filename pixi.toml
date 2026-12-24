@@ -17,10 +17,7 @@ pip = "*"
 hatchling = "*"
 hatch-vcs = "*"
 panel = ">=1.5.0"
-holoviews = ">=1.19"
-hvplot = ">=0.10"
-setuptools = ">=61"
-setuptools-scm = "*"
+
 
 [pypi-dependencies]
 fastmcp = ">=3.0"
