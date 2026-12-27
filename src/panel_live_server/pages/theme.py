@@ -19,23 +19,30 @@ def dark_mode_enabled() -> bool:
 
 def make_theme_toggle(dark: bool):
     """Create a toggle that persists the selected theme across app routes."""
+    icon = "light_mode" if dark else "dark_mode"
+    label = "Switch to light mode" if dark else "Switch to dark mode"
+
     if doc := pn.state.curdoc:
         doc.js_on_event(
             DocumentReady,
             CustomJS(
+                args={"icon": icon, "label": label},
                 code="""
+                    const themeButton = Array.from(document.querySelectorAll("button"))
+                        .find((button) => button.textContent.trim() === icon);
+                    if (themeButton) themeButton.setAttribute("aria-label", label);
+
                     window.addEventListener("storage", (event) => {
                         if (event.key === "pls_theme") {
                             window.location.reload();
                         }
                     });
-                """
+                """,
             ),
         )
 
     button = pmui.IconButton(
-        icon="light_mode" if dark else "dark_mode",
-        description="Switch to light mode" if dark else "Switch to dark mode",
+        icon=icon,
         color="light",
     )
     button.js_on_click(

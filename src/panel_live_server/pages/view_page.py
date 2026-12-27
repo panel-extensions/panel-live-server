@@ -211,7 +211,14 @@ def view_page():
     if pn.state.curdoc:
         pn.state.curdoc.js_on_event(
             DocumentReady,
-            CustomJS(code="window.parent.postMessage({type: 'pls-view-ready'}, '*')"),
+            CustomJS(
+                args={"background": "#17191f" if dark_mode_enabled() else "#ffffff"},
+                code="""
+                    document.documentElement.style.backgroundColor = background;
+                    document.body.style.backgroundColor = background;
+                    window.parent.postMessage({type: 'pls-view-ready'}, '*');
+                """,
+            ),
         )
 
     # Get snippet ID or slug from query parameters using session_args
