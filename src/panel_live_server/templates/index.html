@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Panel Applications</title>
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ PANEL_CDN }}images/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ PANEL_CDN }}images/favicon.ico">
+    <link rel="manifest" href="{{ PANEL_CDN }}images/site.webmanifest">
+    <script>
+      (() => {
+        const cookie = document.cookie.match(/(?:^|; )pls_theme=(dark|light)(?:;|$)/);
+        const theme = (cookie && cookie[1]) || localStorage.getItem("pls_theme") || "dark";
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
+    <style>
+      :root {
+        color-scheme: dark;
+        --page-background: #17191f;
+        --surface: #242730;
+        --text: #f3f4f6;
+        --muted: #b7bbc5;
+        --border: #555b68;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --page-background: #f2f2f2;
+        --surface: #ffffff;
+        --text: #171717;
+        --muted: #555555;
+        --border: #999999;
+      }
+      * { box-sizing: border-box; }
+      body {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        margin: 0;
+        overflow: hidden;
+        color: var(--text);
+        background: var(--page-background);
+        font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+      }
+      .header {
+        z-index: 1;
+        background: var(--surface);
+        box-shadow: 0 .125rem .25rem rgba(0, 0, 0, .35);
+      }
+      .header-content {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 1rem 1.5rem;
+      }
+      #panel-logo { width: min(250px, 30vw); }
+      .title-area {
+        display: flex;
+        flex-direction: column;
+        margin-left: auto;
+        text-align: right;
+      }
+      #title { font-size: 1.6rem;  color: #64B5F6; font-weight: bold; }
+      #subtitle { color: var(--muted); }
+      #theme-toggle {
+        display: grid;
+        width: 42px;
+        height: 42px;
+        place-items: center;
+        border: 1px solid var(--border);
+        border-radius: .4rem;
+        color: var(--text);
+        background: var(--surface);
+        cursor: pointer;
+      }
+      #theme-toggle:hover { border-color: var(--text); }
+      #theme-toggle svg { display: none; width: 22px; height: 22px; }
+      :root[data-theme="dark"] #sun-icon,
+      :root[data-theme="light"] #moon-icon { display: block; }
+      .main {
+        flex-grow: 1;
+        overflow: auto;
+        background: var(--page-background);
+      }
+      #search-input {
+        height: 3em;
+        width: calc(100% - 4rem);
+        margin: 1.5rem 2rem 0;
+        padding-left: 1em;
+        border: 1px solid var(--border);
+        color: var(--text);
+        background: var(--surface);
+      }
+      .cards-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+        gap: 2rem;
+        margin: 2rem;
+        padding: 0;
+        list-style: none;
+      }
+      .card {
+        border: 1px solid var(--border);
+        background: var(--surface);
+        box-shadow: 0 6px 12px rgba(0, 0, 0, .25);
+        text-align: center;
+      }
+      .card-link {
+        display: block;
+        color: var(--text);
+        text-decoration: none;
+      }
+      .card-link:hover { outline: 2px solid var(--muted); }
+      .card-image {
+        width: 100%;
+        height: 175px;
+        margin-top: 25px;
+      }
+      object {
+        max-width: calc(100% - 50px);
+        height: 175px;
+        margin-top: 25px;
+        color: var(--text);
+      }
+      .card-header { margin: 1rem; }
+      @media (max-width: 600px) {
+        .header-content { flex-wrap: wrap; }
+        #panel-logo { width: 150px; }
+        .title-area { margin-left: auto; }
+      }
+    </style>
+  </head>
+  <body>
+    <section class="header">
+      <div class="header-content">
+        <a href="https://panel.holoviz.org">
+          <img id="panel-logo" src="{{ PANEL_CDN }}images/logo_horizontal.png" alt="Panel">
+        </a>
+        <button id="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch to light mode">
+          <svg id="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path>
+          </svg>
+          <svg id="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13z"></path>
+          </svg>
+        </button>
+        <div class="title-area">
+          <span id="title">Panel Applications</span>
+          <span id="subtitle">Running {{ len(items) }} apps</span>
+        </div>
+      </div>
+    </section>
+    <div class="main">
+      <section>
+        <input id="search-input" type="search" placeholder="Search applications..." aria-label="Search applications">
+      </section>
+      <section id="cards">
+        <ul class="cards-grid">
+          {% for slug, title in items %}
+          <li class="card" data-title="{{ title.lower() }} {{ slug.lower() }}">
+            <a class="card-link" href=".{{ slug }}" id="{{ slug }}">
+              <object data="thumbnails{{ slug }}.png" type="image/png" aria-hidden="true">
+                <svg class="card-image" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 16 16">
+                  <path d="M2.5 4a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1zm2-.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0zm1 .5a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1z"/>
+                  <path d="M2 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2H2zm13 2v2H1V3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1zM2 14a1 1 0 0 1-1-1V6h14v7a1 1 0 0 1-1 1H2z"/>
+                </svg>
+              </object>
+              <h2 class="card-header">{{ title }}</h2>
+            </a>
+          </li>
+          {% end %}
+        </ul>
+      </section>
+    </div>
+    <script>
+      const themeKey = "pls_theme";
+      const themeButton = document.getElementById("theme-toggle");
+      const searchInput = document.getElementById("search-input");
+
+      function setTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+        themeButton.setAttribute("aria-label", label);
+        themeButton.title = label;
+      }
+
+      setTheme(document.documentElement.dataset.theme);
+      themeButton.addEventListener("click", () => {
+        const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+        document.cookie = `${themeKey}=${theme}; path=/; max-age=31536000; SameSite=Lax`;
+        localStorage.setItem(themeKey, theme);
+        setTheme(theme);
+      });
+
+      window.addEventListener("storage", (event) => {
+        if (event.key === themeKey && event.newValue) setTheme(event.newValue);
+      });
+
+      searchInput.addEventListener("input", () => {
+        const query = searchInput.value.trim().toLowerCase();
+        document.querySelectorAll(".card").forEach((card) => {
+          card.hidden = !card.dataset.title.includes(query);
+        });
+      });
+    </script>
+  </body>
+</html>

@@ -10,6 +10,7 @@ import panel_material_ui as pmui
 from bokeh.models.widgets.tables import HTMLTemplateFormatter
 
 from panel_live_server.database import get_db
+from panel_live_server.pages.theme import dark_mode_enabled, make_theme_toggle
 from panel_live_server.utils import get_relative_view_url
 
 ABOUT = """
@@ -37,6 +38,9 @@ def admin_page():
 
     Provides an administrative interface for managing all snippets in the database.
     """
+    dark = dark_mode_enabled()
+    theme_button = make_theme_toggle(dark)
+
     pn.extension("codeeditor", "tabulator")
 
     # Get all requests
@@ -131,6 +135,7 @@ def admin_page():
         sizing_mode="fixed",
         color="light",
         margin=(10, 0),
+        
     )
     about = pmui.Dialog(ABOUT, close_on_click=True, width=0)
     about_button.js_on_click(args={"about": about}, code="about.data.open = true")
@@ -150,6 +155,8 @@ def admin_page():
     return pmui.Page(
         title="Snippet Manager",
         site_url="./",
-        header=[pn.Row(pn.Spacer(), about_button, github_button, align="end")],
+        dark_theme=dark,
+        theme_toggle=False,
+        header=[pn.Row(pn.Spacer(), about_button, github_button, theme_button, align="end")],
         main=[about, pmui.Container(tabulator, width_option="xl")],
     )
