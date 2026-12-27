@@ -135,7 +135,6 @@ def admin_page():
         sizing_mode="fixed",
         color="light",
         margin=(10, 0),
-        
     )
     about = pmui.Dialog(ABOUT, close_on_click=True, width=0)
     about_button.js_on_click(args={"about": about}, code="about.data.open = true")

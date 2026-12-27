@@ -1,7 +1,15 @@
-from bokeh.events import DocumentReady
-from bokeh.models import CustomJS
+"""Theme helpers for Panel Live Server pages.
+
+This module checks the saved light or dark theme preference and creates a
+button that lets users switch between themes. The preference is saved in a
+cookie and browser storage so it can persist across page reloads. Other open
+tabs reload when the saved theme changes.
+"""
+
 import panel as pn
 import panel_material_ui as pmui
+from bokeh.events import DocumentReady
+from bokeh.models import CustomJS
 
 
 def dark_mode_enabled() -> bool:
@@ -39,4 +47,3 @@ def make_theme_toggle(dark: bool):
         """,
     )
     return button
-

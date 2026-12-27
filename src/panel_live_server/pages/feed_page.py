@@ -140,7 +140,6 @@ def feed_page():
                             theme="github_dark" if dark else "github",
                             sizing_mode="stretch_width",
                             min_height=400,
-                           
                         ),
                         margin=(0, 10, 10, 10),
                     ),
