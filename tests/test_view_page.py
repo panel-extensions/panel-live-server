@@ -87,7 +87,8 @@ class TestCreateViewExtensionLoading:
         assert "codeeditor" in args
         assert "plotly" in args
 
-    def test_no_extra_extensions_for_plain_code(self, temp_db):
+    @pytest.mark.parametrize(("dark", "expected_theme"), [(True, "dark"), (False, "default")])
+    def test_no_extra_extensions_for_plain_code(self, temp_db, dark, expected_theme):
         """create_view() only loads codeeditor for plain code with no special extensions."""
         snippet = temp_db.create_snippet(_make_snippet("x = 1 + 2"))
         pn_mock = MagicMock()
@@ -95,6 +96,7 @@ class TestCreateViewExtensionLoading:
         with (
             patch("panel_live_server.pages.view_page.get_db", return_value=temp_db),
             patch("panel_live_server.pages.view_page.pn", pn_mock),
+            patch("panel_live_server.pages.view_page.dark_mode_enabled", return_value=dark),
             patch("panel_live_server.pages.view_page._execute_code", return_value=MagicMock()),
         ):
             create_view(snippet.id)
@@ -103,6 +105,7 @@ class TestCreateViewExtensionLoading:
         args = set(pn_mock.extension.call_args[0])
         assert "codeeditor" in args
         assert "plotly" not in args
+        assert pn_mock.extension.call_args.kwargs["theme"] == expected_theme
 
     def test_multiple_extensions_loaded(self, temp_db):
         """create_view() loads all detected extensions in a single pn.extension() call."""
