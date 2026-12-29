@@ -64,3 +64,11 @@ A healthy server returns `{"status": "ok", ...}`.
 
 - [Run as MCP Server](run-as-mcp-server.md): connect to your AI client
 - [Architecture](../explanation/architecture.md): understand how the components fit together
+
+## Check your installation with pls doctor
+
+Run `pls doctor` in the server environment to check the executable, MCP imports,
+Chromium, the display port and the current project's VS Code configuration.
+A busy default port produces a warning because MCP can try nearby ports.
+If you set `PANEL_LIVE_SERVER_PORT` explicitly, choose a free port or remove the
+override to allow automatic selection. A failed check returns exit code 1.
