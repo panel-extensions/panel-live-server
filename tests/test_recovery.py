@@ -30,6 +30,7 @@ async def test_fallback_updates_visualization_and_app_policy(tmp_path, monkeypat
                 assert other.start()
                 assert other.process is None
                 assert other.port == config.port
+                assert not server._manager.allow_fallback
                 result = await client.call_tool("show", {"code": "1 + 1"})
                 assert f":{config.port}/" in json.loads(result.content[0].text)["url"]
                 resource = await server.mcp.get_resource(server.SHOW_RESOURCE_URI)
