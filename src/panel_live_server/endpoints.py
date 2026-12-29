@@ -517,7 +517,7 @@ class SnippetEditEndpoint(RequestHandler):
             return
 
         if snippet.draft:
-            db.update_snippet(snippet_id, app=edited, status="success")
+            db.update_snippet(snippet_id, app=edited, status="success", error_message="")
             result_id, forked = snippet_id, False
         else:
             # Already shown, so it must not change under the user. Fork instead:

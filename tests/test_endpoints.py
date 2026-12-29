@@ -572,7 +572,7 @@ class TestSnippetEditEndpoint(AsyncHTTPTestCase):
         self._tmp.cleanup()
 
     def get_app(self) -> Application:
-        return Application([(r"/api/snippet/edit", SnippetEditEndpoint)])
+        return Application([(r"/api/snippet/edit", SnippetEditEndpoint), (r"/api/snippet", SnippetEndpoint)])
 
     def _draft(self, code: str):
         # run_static=False: these tests are about editing, not about validation, and
@@ -695,6 +695,34 @@ class TestSnippetEditEndpoint(AsyncHTTPTestCase):
         assert "no longer runs" in payload["message"]
         assert self.db.get_snippet(snippet.id).app == "x = 1", "the shown snippet must not move"
         assert self.db.list_snippets(include_drafts=True) == [self.db.get_snippet(snippet.id)], "no fork should be left behind"
+
+    def test_repaired_draft_promotes_without_previous_render_error(self) -> None:
+        """show treats an error_message as a failure even if promotion succeeded."""
+        draft = self._draft("value = 1 / 0")
+        self.db.update_snippet(draft.id, status="error", error_message="ZeroDivisionError: division by zero")
+
+        edit = self._edit(snippet_id=draft.id, old_str="1 / 0", new_str="1 / 2")
+        assert edit.code == 200
+
+        response = self.fetch("/api/snippet", method="POST", body=json.dumps({"draft_id": draft.id}))
+        assert response.code == 200
+        payload = json.loads(response.body)
+        assert payload["id"] == draft.id
+        assert payload["url"].endswith(f"/view?id={draft.id}")
+        assert "error_message" not in payload
+
+    def test_rejected_edit_preserves_previous_render_error(self) -> None:
+        draft = self._draft("value = 1 / 0")
+        error = "ZeroDivisionError: division by zero"
+        self.db.update_snippet(draft.id, status="error", error_message=error)
+
+        response = self._edit(snippet_id=draft.id, old_str="1 / 0", new_str="missing_value")
+
+        assert response.code == 400
+        unchanged = self.db.get_snippet(draft.id)
+        assert unchanged.app == draft.app
+        assert unchanged.status == "error"
+        assert unchanged.error_message == error
 
     def test_edited_code_is_ready_to_show_without_a_screenshot(self) -> None:
         """A fork must come back promotable, or every tweak costs a Playwright launch.
