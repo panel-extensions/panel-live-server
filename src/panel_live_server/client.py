@@ -51,7 +51,7 @@ class DisplayClient:
         self.timeout = timeout
         self.session = requests.Session()
 
-    def is_healthy(self) -> bool:
+    def is_healthy(self, timeout: float = 2) -> bool:
         """Check if Display Server is healthy.
 
         Returns
@@ -60,7 +60,7 @@ class DisplayClient:
             True if server responds to health check, False otherwise
         """
         try:
-            response = self.session.get(f"{self.base_url}/api/health", timeout=2, allow_redirects=False)
+            response = self.session.get(f"{self.base_url}/api/health", timeout=timeout, allow_redirects=False)
             return compatible_health(response)
         except requests.RequestException:
             return False
