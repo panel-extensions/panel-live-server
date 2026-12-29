@@ -393,6 +393,8 @@ def show_view() -> str:
 
 async def _sync_display_port(manager: PanelServerManager) -> None:
     """Refresh the registered MCP App policy after automatic port selection."""
+    # Clients may cache the CSP for the session. Keep the selected origin stable on restart.
+    manager.allow_fallback = False
     config = get_config()
     if config.port == manager.port:
         return
