@@ -92,9 +92,9 @@ def doctor() -> None:
     from panel_live_server.doctor import diagnose  # noqa: PLC0415
 
     lines = diagnose()
-    for line in lines:
-        typer.echo(line)
-    if any(line.startswith("FAIL") for line in lines):
+    for level, message in lines:
+        typer.echo(f"{level} {message}")
+    if any(level == "FAIL" for level, _ in lines):
         raise typer.Exit(1)
 
 

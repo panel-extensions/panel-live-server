@@ -76,3 +76,14 @@ def test_idle_port_is_not_a_failure(healthy, monkeypatch):
     result = CliRunner().invoke(app, ["doctor"])
     assert result.exit_code == 0
     assert "INFO No display server" in result.output
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_busy_port_severity(healthy, monkeypatch, explicit):
+    if not explicit:
+        monkeypatch.delenv("PANEL_LIVE_SERVER_PORT")
+    monkeypatch.setattr(doctor.requests, "get", lambda *a, **kw: SimpleNamespace(status_code=503))
+    result = CliRunner().invoke(app, ["doctor"])
+    assert result.exit_code == int(explicit)
+    assert ("FAIL http" if explicit else "WARN Default port") in result.output
+    assert "VS Code in this directory" in result.output
