@@ -9,36 +9,70 @@ from panel_live_server.screenshot import Capture, _BrowserManager
 OPTIONS = {"width": 400, "height": 300, "full_page": False, "settle_ms": 10, "timeout_ms": 5000}
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["success", "disconnect", "action", "render"])
-async def test_interrupted_capture(monkeypatch, outcome):
-    manager = _BrowserManager()
-    browsers = []
-    drivers = []
+@pytest.fixture
+def manager(monkeypatch):
+    instance = _BrowserManager()
 
     async def launch():
-        browser = Mock(is_connected=Mock(return_value=outcome == "render"), close=AsyncMock())
-        manager._browser = browser
-        manager._playwright = Mock(stop=AsyncMock())
-        browsers.append(browser)
-        drivers.append(manager._playwright)
+        browser = Mock(is_connected=Mock(return_value=False), close=AsyncMock())
+        instance._browser = browser
+        instance._playwright = Mock(stop=AsyncMock())
         return browser
 
-    monkeypatch.setattr(manager, "_ensure_browser", launch)
-    failure = RuntimeError("page error")
-    capture = AsyncMock(side_effect=[failure, Capture() if outcome == "success" else failure])
+    monkeypatch.setattr(instance, "_ensure_browser", launch)
+    return instance
+
+
+@pytest.mark.asyncio
+async def test_retry_before_action(manager, monkeypatch):
+    first = await manager._ensure_browser()
+    driver = manager._playwright
+    first.is_connected.return_value = True
+    first.new_context = AsyncMock(side_effect=RuntimeError("Connection closed while reading from the driver"))
+    second = Mock(new_context=AsyncMock())
+    monkeypatch.setattr(manager, "_ensure_browser", AsyncMock(side_effect=[first, second]))
+    perform = AsyncMock()
+    monkeypatch.setattr(manager, "_perform", perform)
+    monkeypatch.setattr(manager, "_shoot", AsyncMock(return_value=([b"png"], 1)))
+    monkeypatch.setattr(manager, "_controls", AsyncMock(return_value=[]))
+    result = await manager.capture("same-draft", do=[{"click": "Save"}], **OPTIONS)
+    assert isinstance(result, Capture)
+    perform.assert_awaited_once()
+    first.close.assert_awaited_once()
+    driver.stop.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_interrupted_action_is_never_replayed(manager, monkeypatch):
+    browser = await manager._ensure_browser()
+    browser.new_context = AsyncMock()
+    monkeypatch.setattr(manager, "_ensure_browser", AsyncMock(return_value=browser))
+    perform = AsyncMock(side_effect=RuntimeError("disconnect"))
+    monkeypatch.setattr(manager, "_perform", perform)
+    with pytest.raises(RuntimeError, match="not replayed"):
+        await manager.capture("draft", do=[{"click": "Save"}], **OPTIONS)
+    perform.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_retry_limit(manager, monkeypatch):
+    capture = AsyncMock(side_effect=RuntimeError("disconnect"))
     monkeypatch.setattr(manager, "_capture_once", capture)
-    if outcome == "success":
-        assert isinstance(await manager.capture("same-draft", **OPTIONS), Capture)
-        assert [call.args[1] for call in capture.await_args_list] == ["same-draft"] * 2
-    else:
-        match = {"disconnect": "one retry", "action": "not replayed", "render": "page error"}[outcome]
-        with pytest.raises(RuntimeError, match=match):
-            await manager.capture("same-draft", do=[{"click": "Save"}] if outcome == "action" else None, **OPTIONS)
-    assert len(browsers) == (2 if outcome in ("success", "disconnect") else 1)
-    for browser, driver in zip(browsers, drivers, strict=True):
-        expected = int(browser is not manager._browser)
-        assert browser.close.await_count == driver.stop.await_count == expected
+    with pytest.raises(RuntimeError, match="one retry"):
+        await manager.capture("draft", **OPTIONS)
+    assert [call.args[1] for call in capture.await_args_list] == ["draft", "draft"]
+    assert manager._browser is manager._playwright is None
+
+
+@pytest.mark.asyncio
+async def test_render_error_keeps_browser(manager, monkeypatch):
+    browser = await manager._ensure_browser()
+    browser.is_connected.return_value = True
+    monkeypatch.setattr(manager, "_ensure_browser", AsyncMock(return_value=browser))
+    monkeypatch.setattr(manager, "_capture_once", AsyncMock(side_effect=RuntimeError("render failed")))
+    with pytest.raises(RuntimeError, match="render failed"):
+        await manager.capture("draft", **OPTIONS)
+    browser.close.assert_not_awaited()
 
 
 @pytest.mark.ui

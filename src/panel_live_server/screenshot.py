@@ -464,10 +464,17 @@ class _BrowserManager:
         # waste of everyone's time.
         steps = check_actions(do, max_actions)
 
+        action_started = False
+
+        async def perform(page, step):
+            nonlocal action_started
+            action_started = True
+            await self._perform(page, step)
+
         for attempt in range(2):
             browser = await self._ensure_browser()
             try:
-                return await self._capture_once(browser, url, width, height, full_page, settle_ms, timeout_ms, steps, max_tiles, console_sink)
+                return await self._capture_once(browser, url, width, height, full_page, settle_ms, timeout_ms, steps, max_tiles, console_sink, perform)
             except Exception as exc:
                 # A closed page or a selector timeout alone does not mean the shared browser died.
                 if browser.is_connected() and "connection closed while reading from the driver" not in str(exc).lower():
@@ -475,7 +482,7 @@ class _BrowserManager:
                 async with self._lock:
                     if browser is self._browser:
                         await self._dispose_browser()
-                if steps:
+                if action_started:
                     raise RuntimeError("Chromium disconnected. Actions may have run and were not replayed.") from exc
                 if attempt:
                     raise RuntimeError("Chromium disconnected again after one retry. Check the browser logs.") from exc
@@ -491,7 +498,7 @@ class _BrowserManager:
                 logger.debug("Chromium already disconnected", exc_info=True)
         await self._stop_playwright()
 
-    async def _capture_once(self, browser, url, width, height, full_page, settle_ms, timeout_ms, steps, max_tiles, console_sink) -> Capture:
+    async def _capture_once(self, browser, url, width, height, full_page, settle_ms, timeout_ms, steps, max_tiles, console_sink, perform) -> Capture:
         context = await browser.new_context(viewport={"width": width, "height": height})
         try:
             page = await context.new_page()
@@ -523,7 +530,7 @@ class _BrowserManager:
             await page.wait_for_timeout(settle_ms)
 
             for step in steps:
-                await self._perform(page, step)
+                await perform(page, step)
                 # A step can re-lay-out and, for Bokeh, redraw from scratch —
                 # same reasoning as the settle after the initial load.
                 await page.wait_for_timeout(settle_ms)
