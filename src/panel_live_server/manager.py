@@ -9,6 +9,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -82,6 +83,7 @@ class PanelServerManager:
         self.max_restarts = max_restarts
         self.process: subprocess.Popen | None = None
         self.restart_count = 0
+        self.last_restart = 0.0
 
     def _build_subprocess_env(self) -> dict[str, str]:
         """Build the environment for the Panel subprocess.
@@ -104,16 +106,7 @@ class PanelServerManager:
             return  # Still running or no process — nothing to report
 
         returncode = self.process.returncode
-        try:
-            stdout, stderr = self.process.communicate(timeout=1)
-        except subprocess.TimeoutExpired:
-            return
-
-        logger.error(f"Panel server exited during startup with return code {returncode} (0x{returncode & 0xFFFFFFFF:08X})")
-        if stdout.strip():
-            logger.error(f"Panel server stdout:\n{stdout}")
-        if stderr.strip():
-            logger.error(f"Panel server stderr:\n{stderr}")
+        logger.error("Panel server exited during startup with return code %s. See %s", returncode, self.log_path)
 
     def _is_port_in_use(self) -> bool:
         """Check if the configured port is already in use."""
@@ -164,19 +157,15 @@ class PanelServerManager:
 
             # Start subprocess
             logger.info(f"Starting Panel server on {self.host}:{self.port}")
-            self.process = subprocess.Popen(
-                [sys.executable, str(app_path)],
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-            )
+            # A pipe with no reader can block the event loop during a verbose render.
+            with tempfile.NamedTemporaryFile(prefix="pls-display-", suffix=".log", delete=False) as output:
+                self.log_path = output.name
+                logger.info("Display server log: %s", self.log_path)
+                self.process = subprocess.Popen([sys.executable, str(app_path)], env=env, stdout=output, stderr=subprocess.STDOUT)
 
             # Wait for server to be ready
             if self._wait_for_health():
                 logger.info("Panel server started successfully")
-                self.restart_count = 0
                 return True
             else:
                 logger.error("Panel server failed to start (health check timed out)")
@@ -277,10 +266,14 @@ class PanelServerManager:
         bool
             True if restarted successfully, False otherwise
         """
+        now = time.monotonic()
+        if self.last_restart and now - self.last_restart >= 60:
+            self.restart_count = 0
         if self.restart_count >= self.max_restarts:
             logger.error(f"Maximum restart attempts ({self.max_restarts}) reached")
             return False
 
+        self.last_restart = now
         self.restart_count += 1
         logger.info(f"Restarting Panel server (attempt {self.restart_count}/{self.max_restarts})")
         self.stop()

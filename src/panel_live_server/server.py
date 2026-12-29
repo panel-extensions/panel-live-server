@@ -416,12 +416,12 @@ async def _ensure_client_ready(ctx: Context | None) -> None:
     """Share one health check and recovery across concurrent tool calls."""
     global _readiness
     if _readiness is None or _readiness.done():
-        _readiness = asyncio.create_task(_check_display())
+        _readiness = asyncio.create_task(_check_display(ctx))
     # Cancelling one caller must not cancel another caller's restart.
     await asyncio.shield(_readiness)
 
 
-async def _check_display() -> None:
+async def _check_display(ctx: Context | None) -> None:
     """Recover before sending a request. Never replay a submitted operation."""
     global _manager, _client
     if _client is None:
@@ -434,6 +434,12 @@ async def _check_display() -> None:
 
     if await asyncio.to_thread(_client.is_healthy):
         return
+    if _manager and _manager.process and _manager.process.poll() is None:
+        # Rendering /view can temporarily block the display event loop.
+        if await asyncio.to_thread(_client.is_healthy, timeout=15):
+            return
+    if ctx:
+        await ctx.info("Display server unavailable, attempting restart...")
     if _manager and await asyncio.to_thread(_manager.restart):
         _client.close()
         _client = DisplayClient(base_url=_manager.get_base_url())

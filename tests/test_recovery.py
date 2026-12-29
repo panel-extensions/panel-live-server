@@ -4,7 +4,7 @@ import asyncio
 import json
 import socket
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 import requests
@@ -77,3 +77,24 @@ async def test_failed_recovery_stops_at_limit(tmp_path, monkeypatch):
             with pytest.raises(server.ToolError, match="PANEL_LIVE_SERVER_PORT"):
                 await server._ensure_client_ready(None)
         start.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_slow_render_gets_longer_probe(monkeypatch):
+    manager = SimpleNamespace(process=SimpleNamespace(poll=lambda: None), restart=Mock())
+    client = SimpleNamespace(is_healthy=Mock(side_effect=[False, True]))
+    monkeypatch.setattr(server, "_manager", manager)
+    monkeypatch.setattr(server, "_client", client)
+    await server._ensure_client_ready(None)
+    assert client.is_healthy.call_args.kwargs["timeout"] > 2
+    manager.restart.assert_not_called()
+
+
+def test_short_lived_success_does_not_reset_budget(tmp_path, monkeypatch):
+    manager = server.PanelServerManager(tmp_path / "db", max_restarts=1)
+    monkeypatch.setattr(manager, "_is_port_in_use", lambda: True)
+    monkeypatch.setattr(manager, "_try_recover_stale_server", lambda: True)
+    assert manager.restart()
+    assert not manager.restart()
+    manager.last_restart -= 61
+    assert manager.restart()
