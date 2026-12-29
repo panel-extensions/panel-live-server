@@ -30,7 +30,7 @@ from panel_live_server.manager import PanelServerManager
 from panel_live_server.prompts import SCREENSHOT, render_instructions, render_prompt
 from panel_live_server.screenshot import Capture, is_browser_installed
 from panel_live_server.utils import ExtensionError, validate_extension_availability
-from panel_live_server.validation import SecurityError, ValidationError, ast_check, check_packages, ruff_check
+from panel_live_server.validation import SecurityError, ValidationError, ast_check, check_packages, has_servable_call, ruff_check
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,7 @@ def _run_validation(code: str, method: str) -> dict:
             result = {"valid": False, "layer": "extensions", "message": str(e)}
 
     # method="server" renders only .servable() objects; a bare-expression ending renders empty, so catch it statically and retry rather than show a blank box.
-    if not result and method == "server" and ".servable()" not in code:
+    if not result and method == "server" and not has_servable_call(code):
         result = {
             "valid": False,
             "layer": "servable",

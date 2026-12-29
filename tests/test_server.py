@@ -73,6 +73,18 @@ async def test_show_returns_payload_without_echoing_the_code():
         assert "code" not in payload, "the code echo is what issue #58 removed"
 
 
+@pytest.mark.parametrize("call", ['app.servable(title="Field trial")', "app.servable(location=False)", "app.servable( )", "app.servable(\n    'Title',\n)"])
+def test_server_accepts_servable_calls(call):
+    code = f"import panel as pn\npn.extension()\napp = pn.Column()\n{call}"
+    assert server_module._run_validation(code, "server") == {"valid": True}
+
+
+@pytest.mark.parametrize("ending", ["app  # .servable()", "'.servable()'", "app.servable"])
+def test_server_requires_a_servable_call(ending):
+    code = f"import panel as pn\npn.extension()\napp = pn.Column()\n{ending}"
+    assert server_module._run_validation(code, "server")["layer"] == "servable"
+
+
 # ---------------------------------------------------------------------------
 # Validation cache — static checks still run and are cached inside show/render
 # ---------------------------------------------------------------------------
