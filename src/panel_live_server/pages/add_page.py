@@ -10,7 +10,6 @@ import panel as pn
 import panel_material_ui as pmui
 
 from panel_live_server.database import get_db
-from panel_live_server.pages.theme import dark_mode_enabled, make_theme_toggle
 from panel_live_server.utils import get_relative_view_url
 
 logger = logging.getLogger(__name__)
@@ -55,14 +54,11 @@ def add_page():
 
     Provides a UI form for entering code, name, description, and execution method.
     """
-    dark = dark_mode_enabled()
-    theme_button = make_theme_toggle(dark)
-
     # Create input widgets
     code_editor = pn.widgets.CodeEditor(
         value=DEFAULT_SNIPPET,
         language="python",
-        theme="github_dark" if dark else "github",
+        theme="monokai",
         sizing_mode="stretch_both",
     )
 
@@ -188,8 +184,6 @@ def add_page():
     return pmui.Page(
         title="Add Visualization",
         site_url="./",
-        dark_theme=dark,
-        theme_toggle=False,
         sidebar=[
             pmui.Typography("## Configuration", variant="h6"),
             name_input,
@@ -201,6 +195,6 @@ def add_page():
             status_alert,
             view_link,
         ],
-        header=[pn.Row(pn.Spacer(), about_button, github_button, theme_button, align="end")],
+        header=[pn.Row(pn.Spacer(), about_button, github_button, align="end")],
         main=[about, pmui.Container("## Code", code_editor, width_option="xl")],
     )

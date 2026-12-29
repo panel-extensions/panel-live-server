@@ -8,7 +8,6 @@ import panel as pn
 import panel_material_ui as pmui
 
 from panel_live_server.database import get_db
-from panel_live_server.pages.theme import dark_mode_enabled, make_theme_toggle
 from panel_live_server.utils import get_relative_view_url
 from panel_live_server.validation import ruff_format
 
@@ -41,9 +40,6 @@ def feed_page():
 
     Displays a feed of recent visualizations with automatic updates.
     """
-    dark = dark_mode_enabled()
-    theme_button = make_theme_toggle(dark)
-
     # Create sidebar with filters
     limit = pmui.IntInput(name="Limit", value=3, start=1, end=100, sizing_mode="stretch_width")
 
@@ -137,7 +133,7 @@ def feed_page():
                             value=display_code,
                             name="Code",
                             language="python",
-                            theme="github_dark" if dark else "github",
+                            theme="github_dark",
                             sizing_mode="stretch_width",
                             min_height=400,
                         ),
@@ -205,9 +201,7 @@ def feed_page():
         title="Visualization Feed",
         site_url="./",
         sidebar=[limit],
-        dark_theme=dark,
-        theme_toggle=False,
-        header=[pn.Row(pn.Spacer(), about_button, github_button, theme_button, align="end")],
+        header=[pn.Row(pn.Spacer(), about_button, github_button, align="end")],
         main=[about, pmui.Container(pn.Column(chat_feed, sizing_mode="stretch_both"), width_option="xl", sizing_mode="stretch_both")],
     )
 

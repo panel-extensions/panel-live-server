@@ -16,7 +16,6 @@ from bokeh.models import CustomJS
 
 from panel_live_server import diagnostics
 from panel_live_server.database import Snippet, get_db
-from panel_live_server.pages.theme import dark_mode_enabled
 from panel_live_server.utils import execute_in_module, extract_last_expression, find_extensions
 
 logger = logging.getLogger(__name__)
@@ -43,7 +42,9 @@ def create_view(snippet_id: str) -> pn.viewable.Viewable | None:
     # required extensions were inferred at storage time; always include codeeditor
     # for the error/code display pane.
     session_extensions = list({"codeeditor"} | set(find_extensions(snippet.app) if snippet else []))
-    pn.extension(*session_extensions, theme="dark" if dark_mode_enabled() else "default")
+    if doc := pn.state.curdoc:
+        doc.theme = "dark_minimal"
+    pn.extension(*session_extensions, theme="dark")
 
     if not snippet:
         return pn.pane.Markdown(f"# Error\n\nSnippet {snippet_id} not found.")
@@ -212,7 +213,7 @@ def view_page():
         pn.state.curdoc.js_on_event(
             DocumentReady,
             CustomJS(
-                args={"background": "#17191f" if dark_mode_enabled() else "#ffffff"},
+                args={"background": "#17191f"},
                 code="""
                     document.documentElement.style.backgroundColor = background;
                     document.body.style.backgroundColor = background;

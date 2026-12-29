@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from panel_live_server.database import Snippet, SnippetDatabase
-from panel_live_server.pages.view_page import _execute_code, create_view
+from panel_live_server.pages.view_page import _execute_code, create_view, view_page
 
 
 def _make_snippet(app: str, method: str = "inline") -> Snippet:
@@ -87,16 +87,17 @@ class TestCreateViewExtensionLoading:
         assert "codeeditor" in args
         assert "plotly" in args
 
-    @pytest.mark.parametrize(("dark", "expected_theme"), [(True, "dark"), (False, "default")])
-    def test_no_extra_extensions_for_plain_code(self, temp_db, dark, expected_theme):
+    def test_no_extra_extensions_for_plain_code_uses_dark_show_theme(self, temp_db):
         """create_view() only loads codeeditor for plain code with no special extensions."""
         snippet = temp_db.create_snippet(_make_snippet("x = 1 + 2"))
         pn_mock = MagicMock()
+        doc = MagicMock()
+        pn_mock.state.curdoc = doc
+        pn_mock.state.cookies = {"pls_theme": "light"}
 
         with (
             patch("panel_live_server.pages.view_page.get_db", return_value=temp_db),
             patch("panel_live_server.pages.view_page.pn", pn_mock),
-            patch("panel_live_server.pages.view_page.dark_mode_enabled", return_value=dark),
             patch("panel_live_server.pages.view_page._execute_code", return_value=MagicMock()),
         ):
             create_view(snippet.id)
@@ -105,7 +106,8 @@ class TestCreateViewExtensionLoading:
         args = set(pn_mock.extension.call_args[0])
         assert "codeeditor" in args
         assert "plotly" not in args
-        assert pn_mock.extension.call_args.kwargs["theme"] == expected_theme
+        assert pn_mock.extension.call_args.kwargs["theme"] == "dark"
+        assert doc.theme == "dark_minimal"
 
     def test_multiple_extensions_loaded(self, temp_db):
         """create_view() loads all detected extensions in a single pn.extension() call."""
@@ -124,3 +126,22 @@ class TestCreateViewExtensionLoading:
         assert "plotly" in args
         assert "vega" in args
         assert "codeeditor" in args
+
+
+def test_view_page_keeps_dark_background_when_saved_theme_is_light():
+    """The /view preview stays dark regardless of the saved browser theme."""
+    doc = MagicMock()
+    pn_mock = MagicMock()
+    pn_mock.state.curdoc = doc
+    pn_mock.state.session_args = {}
+    pn_mock.state.cookies = {"pls_theme": "light"}
+
+    with (
+        patch("panel_live_server.pages.view_page.pn", pn_mock),
+    ):
+        view_page()
+
+    callback = doc.js_on_event.call_args.args[1]
+    assert callback.args["background"] == "#17191f"
+    assert "document.body.style.backgroundColor = background" in callback.code
+    assert "pls-view-ready" in callback.code

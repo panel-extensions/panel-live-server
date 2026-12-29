@@ -5,7 +5,6 @@ and displays the results through various endpoints.
 """
 
 import logging
-from pathlib import Path
 from urllib.parse import urlparse
 
 from panel_live_server.config import get_config, reset_config
@@ -101,8 +100,6 @@ def main(address: str = "localhost", port: int = 5077, show: bool = True) -> Non
     logger.info(f"  Admin:  {_display_url(address, port, 'admin')}")
     logger.info(f"  Health: {_api_url(address, port, '/api/health')}")
 
-    index_template = Path(__file__).parent / "templates" / "index.html"
-
     # Start server
     pn.serve(
         pages,
@@ -110,7 +107,6 @@ def main(address: str = "localhost", port: int = 5077, show: bool = True) -> Non
         address=address,
         show=show,
         title="Panel Live Server",
-        index=str(index_template),
         extra_patterns=extra_patterns,
         websocket_origin=_build_websocket_origins(address=address, port=port),
     )
