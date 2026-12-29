@@ -120,3 +120,10 @@ def test_stale_owned_child_is_stopped(monkeypatch, tmp_path):
     monkeypatch.setattr(manager, "_wait_for_health", lambda: True)
     assert manager.start()
     assert stopped == [True]
+
+
+def test_wildcard_listener_blocks_loopback():
+    with socket.socket() as listener:
+        listener.bind(("0.0.0.0", 0))
+        listener.listen()
+        assert manager_module.port_in_use("127.0.0.1", listener.getsockname()[1])

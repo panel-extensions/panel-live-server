@@ -28,3 +28,17 @@ def test_serve_collision(monkeypatch, explicit, compatible):
     else:
         assert main.call_count == 2
         assert main.call_args.kwargs["port"] == config.get_config().port != 5077
+
+
+def test_status_finds_shared_port(monkeypatch):
+    monkeypatch.delenv("PANEL_LIVE_SERVER_PORT", raising=False)
+    monkeypatch.setattr(cli, "default_panel_port", lambda: 5077)
+
+    def probe(url, **kwargs):
+        prefix = sys.prefix if ":5078/" in url else "other"
+        return SimpleNamespace(status_code=200, json=lambda: {"status": "healthy", "prefix": prefix})
+
+    monkeypatch.setattr(cli.requests, "get", probe)
+    result = CliRunner().invoke(cli.app, ["status"])
+    assert result.exit_code == 0 and ":5078/" in result.output
+    assert "Different environment" in CliRunner().invoke(cli.app, ["status", "--port", "5077"]).output
