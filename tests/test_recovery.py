@@ -26,6 +26,10 @@ async def test_fallback_updates_visualization_and_app_policy(tmp_path, monkeypat
             async with Client(server.mcp) as client:
                 assert config.port != occupied.getsockname()[1]
                 assert server._client.is_healthy()
+                other = server.PanelServerManager(config.db_path, occupied.getsockname()[1], config.host, allow_fallback=True)
+                assert other.start()
+                assert other.process is None
+                assert other.port == config.port
                 result = await client.call_tool("show", {"code": "1 + 1"})
                 assert f":{config.port}/" in json.loads(result.content[0].text)["url"]
                 resource = await server.mcp.get_resource(server.SHOW_RESOURCE_URI)

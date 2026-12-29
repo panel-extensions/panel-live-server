@@ -4,7 +4,6 @@ import errno
 import json
 import logging
 import os
-import socket
 import sys
 from importlib.metadata import distributions
 from pathlib import Path
@@ -47,7 +46,7 @@ from panel_live_server.install import (
     vscode_config_path,
     windsurf_config_path,
 )
-from panel_live_server.manager import compatible_health
+from panel_live_server.manager import candidate_ports, compatible_health, port_in_use
 from panel_live_server.prompts import render_instructions
 from panel_live_server.screenshot import install_browser as _install_browser
 
@@ -181,14 +180,21 @@ def serve(
         except requests.RequestException:
             pass
         if automatic:
-            with socket.socket() as sock:
-                sock.bind((host, 0))
-                fallback = sock.getsockname()[1]
-            typer.echo(f"Port {port} is busy. Using {fallback} instead.")
-            os.environ["PANEL_LIVE_SERVER_PORT"] = str(fallback)
-            reset_config()
-            app_main(address=host, port=fallback, show=show)
-            return
+            for fallback in candidate_ports(port, True)[1:]:
+                if port_in_use(host, fallback):
+                    try:
+                        response = requests.get(f"http://{host}:{fallback}/api/health", timeout=2, allow_redirects=False)
+                        if compatible_health(response):
+                            typer.echo(f"Panel Live Server is already running at http://{host}:{fallback}")
+                            return
+                    except requests.RequestException:
+                        pass
+                    continue
+                typer.echo(f"Port {port} is busy. Using {fallback} instead.")
+                os.environ["PANEL_LIVE_SERVER_PORT"] = str(fallback)
+                reset_config()
+                app_main(address=host, port=fallback, show=show)
+                return
         typer.echo(f"Error: port {port} is already in use by another process.", err=True)
         typer.echo(f"  Try: pls serve --port {port + 1}", err=True)
         raise typer.Exit(1) from None
@@ -287,24 +293,32 @@ def status(
 
     Queries the health endpoint and reports the server status.
     """
-    if port is None:
-        port = default_panel_port()
-
-    url = f"http://{host}:{port}/api/health"
-    try:
-        resp = requests.get(url, timeout=3, allow_redirects=False)
-        if compatible_health(resp):
-            data = resp.json()
-            typer.echo(f"Running  http://{host}:{port}/feed  (healthy at {data.get('timestamp', '?')})")
-        else:
-            typer.echo(f"Unhealthy or incompatible  http://{host}:{port}  (status {resp.status_code})")
-            raise typer.Exit(1)
-    except requests.ConnectionError:
-        typer.echo(f"Not running  (nothing on {host}:{port})")
-        raise typer.Exit(1) from None
-    except requests.Timeout:
-        typer.echo(f"Timeout  (no response from {host}:{port} within 3 s)")
-        raise typer.Exit(1) from None
+    automatic = port is None and not os.getenv("PANEL_LIVE_SERVER_PORT")
+    preferred = default_panel_port() if port is None else port
+    error = f"Not running  (nothing on {host}:{preferred})"
+    for candidate in candidate_ports(preferred, automatic):
+        url = f"http://{host}:{candidate}"
+        try:
+            resp = requests.get(f"{url}/api/health", timeout=3, allow_redirects=False)
+            if compatible_health(resp):
+                typer.echo(f"Running  {url}/feed  (healthy at {resp.json().get('timestamp', '?')})")
+                return
+            if candidate == preferred:
+                try:
+                    data = resp.json()
+                except ValueError:
+                    data = None
+                if isinstance(data, dict) and data.get("status") == "healthy" and data.get("prefix"):
+                    error = f"Different environment at {url} ({data['prefix']})"
+                else:
+                    error = f"Unhealthy or incompatible  {url}  (status {resp.status_code})"
+        except requests.RequestException as exc:
+            if candidate == preferred and isinstance(exc, requests.Timeout):
+                error = f"Timeout at {url}"
+            if not port_in_use(host, candidate):
+                break
+    typer.echo(error)
+    raise typer.Exit(1)
 
 
 @list_app.command(name="packages")

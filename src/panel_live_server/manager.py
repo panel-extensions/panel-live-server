@@ -30,6 +30,11 @@ def compatible_health(response: requests.Response) -> bool:
     return isinstance(data, dict) and data.get("status") == "healthy" and data.get("prefix") == sys.prefix
 
 
+def candidate_ports(port: int, automatic: bool) -> range:
+    """Use the same bounded search order for startup and discovery."""
+    return range(port, min(65536, port + (11 if automatic else 1)))
+
+
 def port_in_use(host: str, port: int) -> bool:
     """Check whether a display server can bind this address."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -38,6 +43,7 @@ def port_in_use(host: str, port: int) -> bool:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind((host, port))
+            s.listen(1)
             return False
         except OSError:
             return True
@@ -134,18 +140,18 @@ class PanelServerManager:
             # Only this Popen handle proves ownership of a stale subprocess.
             self.stop()
 
-        if self._is_port_in_use():
+        preferred = self.port
+        for port in candidate_ports(preferred, self.allow_fallback):
+            self.port = port
+            if not self._is_port_in_use():
+                break
             if self._try_recover_stale_server():
-                self.restart_count = 0
+                self.process = None
                 return True
-            if self._is_port_in_use():
-                if not self.allow_fallback:
-                    logger.error("Port %s is occupied. Set PANEL_LIVE_SERVER_PORT to a free port.", self.port)
-                    return False
-                with socket.socket() as sock:
-                    sock.bind((self.host, 0))
-                    self.port = sock.getsockname()[1]
-                logger.warning("Default port unavailable. Using %s", self.get_base_url())
+        else:
+            self.port = preferred
+            logger.error("No available display port starting at %s. Set PANEL_LIVE_SERVER_PORT to a free port.", preferred)
+            return False
 
         try:
             # Get path to app.py
