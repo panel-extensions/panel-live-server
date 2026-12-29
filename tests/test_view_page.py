@@ -14,6 +14,17 @@ def _make_snippet(app: str, method: str = "inline") -> Snippet:
     return Snippet(app=app, method=method, name="test")
 
 
+@pytest.mark.parametrize(
+    ("ending", "expect_fallback"),
+    [('app.servable(title="Field trial")', False), ("app.servable()", False), ("app  # .servable()", True), ("app", True)],
+)
+def test_server_view_servable_fallback(ending, expect_fallback):
+    snippet = _make_snippet(f"import panel as pn\napp = pn.Column()\n{ending}", method="server")
+    with patch("panel_live_server.pages.view_page.pn.pane.Markdown") as markdown:
+        _execute_code(snippet)
+    assert markdown.return_value.servable.called is expect_fallback
+
+
 class TestExecuteCodeNoPreambleInjection:
     """_execute_code no longer injects pn.extension() — create_view() handles it."""
 

@@ -137,6 +137,11 @@ def ast_check(code: str) -> str | None:
     return None
 
 
+def has_servable_call(code: str) -> bool:
+    """Look for a .servable(...) call in syntactically valid source, ignoring comments and strings."""
+    return any(isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "servable" for node in ast.walk(ast.parse(code)))
+
+
 def ruff_check(code: str) -> None:
     """Run import blocklist and ruff security checks on *code*.
 

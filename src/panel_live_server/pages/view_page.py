@@ -17,6 +17,7 @@ from bokeh.models import CustomJS
 from panel_live_server import diagnostics
 from panel_live_server.database import Snippet, get_db
 from panel_live_server.utils import execute_in_module, extract_last_expression, find_extensions
+from panel_live_server.validation import has_servable_call
 
 logger = logging.getLogger(__name__)
 
@@ -190,10 +191,7 @@ def _execute_code(snippet: Snippet) -> pn.viewable.Viewable | None:
             cleanup=True,  # Can cleanup immediately
         )
 
-        # Find servable objects
-        servables = ".servable()" in snippet.app
-
-        if not servables:
+        if not has_servable_call(snippet.app):
             pn.pane.Markdown("*Code executed successfully (no servable objects found)*").servable()
     return None
 
