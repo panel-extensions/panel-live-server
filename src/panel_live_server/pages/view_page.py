@@ -42,7 +42,9 @@ def create_view(snippet_id: str) -> pn.viewable.Viewable | None:
     # required extensions were inferred at storage time; always include codeeditor
     # for the error/code display pane.
     session_extensions = list({"codeeditor"} | set(find_extensions(snippet.app) if snippet else []))
-    pn.extension(*session_extensions)
+    if doc := pn.state.curdoc:
+        doc.theme = "dark_minimal"
+    pn.extension(*session_extensions, theme="dark")
 
     if not snippet:
         return pn.pane.Markdown(f"# Error\n\nSnippet {snippet_id} not found.")
@@ -210,7 +212,14 @@ def view_page():
     if pn.state.curdoc:
         pn.state.curdoc.js_on_event(
             DocumentReady,
-            CustomJS(code="window.parent.postMessage({type: 'pls-view-ready'}, '*')"),
+            CustomJS(
+                args={"background": "#17191f"},
+                code="""
+                    document.documentElement.style.backgroundColor = background;
+                    document.body.style.backgroundColor = background;
+                    window.parent.postMessage({type: 'pls-view-ready'}, '*');
+                """,
+            ),
         )
 
     # Get snippet ID or slug from query parameters using session_args

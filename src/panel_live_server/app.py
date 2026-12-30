@@ -73,7 +73,6 @@ def main(address: str = "localhost", port: int = 5077, show: bool = True) -> Non
     # Configure Panel defaults
     pn.template.FastListTemplate.param.main_layout.default = None
     pn.pane.Markdown.param.disable_anchors.default = True
-
     # Initialize views cache for feed page
     pn.state.cache["views"] = {}
 

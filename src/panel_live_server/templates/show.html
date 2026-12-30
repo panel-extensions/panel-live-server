@@ -39,13 +39,15 @@
         flex-wrap: nowrap;
         min-height: 30px;
         padding-top: 6px;
-        border-top: 1px solid rgba(120, 120, 120, 0.18);
+        border-top: 1px solid rgba(220, 225, 235, 0.28);
+        color: #f3f4f6;
+        color-scheme: dark;
       }
 
       .toolbar-sep {
         width: 1px;
         height: 16px;
-        background: rgba(120, 120, 120, 0.25);
+        background: rgba(220, 225, 235, 0.35);
         flex-shrink: 0;
       }
 
@@ -54,7 +56,7 @@
         min-width: 0;
         margin: 0;
         font-size: 0.8rem;
-        opacity: 0.75;
+        color: #f3f4f6;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -62,13 +64,13 @@
       }
 
       .message.status-error {
-        color: #c0392b;
+        color: #ff8a80;
         opacity: 1;
         font-weight: 600;
       }
 
       .message.status-warning {
-        color: #b85c00;
+        color: #ffcc80;
         opacity: 1;
         font-weight: 600;
       }
@@ -85,11 +87,11 @@
       }
 
       button, a[role="button"] {
-        border: 1px solid rgba(120, 120, 120, 0.4);
+        border: 1px solid rgba(220, 225, 235, 0.45);
         border-radius: 6px;
         padding: 3px 8px;
-        background: transparent;
-        color: inherit;
+        background: rgba(255, 255, 255, 0.04);
+        color: #f3f4f6;
         cursor: pointer;
         font-size: 0.78rem;
         white-space: nowrap;
@@ -101,22 +103,24 @@
       }
 
       button:hover, a[role="button"]:not([aria-disabled="true"]):hover {
-        background: rgba(120, 120, 120, 0.12);
+        background: rgba(255, 255, 255, 0.12);
       }
 
       button:disabled, a[role="button"][aria-disabled="true"] {
-        opacity: 0.35;
+        color: #c7cdd6;
+        border-color: rgba(220, 225, 235, 0.3);
+        opacity: 0.75;
         cursor: default;
       }
 
       button.copied {
-        color: #3b9a5f;
-        border-color: #3b9a5f;
+        color: #7ee0a0;
+        border-color: #7ee0a0;
       }
 
       button.zoom-active {
-        background: rgba(120, 120, 120, 0.18);
-        border-color: rgba(120, 120, 120, 0.7);
+        background: rgba(255, 255, 255, 0.16);
+        border-color: rgba(220, 225, 235, 0.75);
       }
 
       /* Icon action buttons — square, muted at rest, full strength on hover */
@@ -127,14 +131,14 @@
         padding: 0;
         width: 30px;
         height: 26px;
-        opacity: 0.7;
+        opacity: 0.9;
       }
 
       .icon-btn:not(:disabled):hover { opacity: 1; }
 
       .icon-btn.active {
-        background: rgba(120, 120, 120, 0.18);
-        border-color: rgba(120, 120, 120, 0.7);
+        background: rgba(255, 255, 255, 0.16);
+        border-color: rgba(220, 225, 235, 0.75);
         opacity: 1;
       }
 
@@ -181,7 +185,8 @@
         display: none;
         flex-shrink: 0;
         font-size: 0.8rem;
-        opacity: 0.6;
+        color: #e2e6ed;
+        opacity: 0.9;
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
@@ -359,7 +364,7 @@
         height: 100%;
         border: 1px solid rgba(120, 120, 120, 0.4);
         border-radius: 8px;
-        background: white;
+        background: #17191f;
         display: block;
         transform-origin: top left;
       }
@@ -449,7 +454,7 @@
         inset: 0;
         align-items: center;
         justify-content: center;
-        background: white;
+        background: #17191f;
         border: 1px solid rgba(120, 120, 120, 0.4);
         border-radius: 8px;
       }
