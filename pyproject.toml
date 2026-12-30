@@ -31,10 +31,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "packaging",
     "panel >=1.5.0",
-    "holoviews >=1.19",
-    "hvplot >=0.10",
     "panel-material-ui",
     "psutil",
     "requests",
@@ -64,14 +61,12 @@ dev = [
     "pytest-rerunfailures",
     "pytest-xdist",
     "pytest",
-    "typer",
     "watchfiles",
 ]
 mypy = [
     "mypy",
     "types-requests",
     "typing-extensions",
-    "panel>=1.5.0",
 ]
 pydata = [
     "altair",
