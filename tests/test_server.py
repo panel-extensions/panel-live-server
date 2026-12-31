@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 from fastmcp.client import Client
 from fastmcp.exceptions import ToolError
+from mcp.types import Implementation
 from typer.testing import CliRunner
 
 import panel_live_server.server as server_module
@@ -316,6 +317,16 @@ async def test_link_only_clients_get_the_open_in_browser_flag(monkeypatch, clien
     assert payload.get("panel_server", False) is expects_button
     assert payload["url"]  # the button and the iframe both need a live URL
     assert "embed_html_gz" not in payload  # no embed is ever sent now
+
+
+@pytest.mark.asyncio
+async def test_link_only_flag_follows_the_name_the_client_sent():
+    """The name is read from the real handshake, whose field name depends on the MCP SDK version."""
+    server_module._validation_cache.clear()
+    async with Client(mcp, client_info=Implementation(name="Claude-AI", version="1.0")) as client:
+        result = await client.call_tool("show", {"code": "1 + 1"})
+
+    assert json.loads(result.content[0].text)["panel_server"] is True
 
 
 # ---------------------------------------------------------------------------

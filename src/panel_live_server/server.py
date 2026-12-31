@@ -18,10 +18,14 @@ from urllib.parse import urlparse
 
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
-from fastmcp.server.apps import AppConfig, ResourceCSP
-from fastmcp.tools.tool import ToolResult
+from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
 from mcp.types import TextContent
+
+try:
+    from fastmcp.apps import AppConfig, ResourceCSP
+except ModuleNotFoundError:  # FastMCP < 3.2
+    from fastmcp.server.apps import AppConfig, ResourceCSP
 
 from panel_live_server import diagnostics
 from panel_live_server.client import BROWSER_UNAVAILABLE_PREFIX, DisplayClient
@@ -235,7 +239,10 @@ def _get_mcp_client_name(ctx: Context | None) -> str:
     Claude Desktop sends ``'claude-ai'``. Returns empty string if unavailable.
     """
     try:
-        return ctx.request_context.session.client_params.clientInfo.name.lower()  # type: ignore[union-attr]
+        params = ctx.request_context.session.client_params  # type: ignore[union-attr]
+        # FastMCP 4 uses MCP SDK 2, which renamed ``clientInfo`` to ``client_info``
+        info = params.client_info if hasattr(params, "client_info") else params.clientInfo
+        return info.name.lower()
     except Exception:
         return ""
 
