@@ -14,6 +14,30 @@ def _make_snippet(app: str, method: str = "inline") -> Snippet:
     return Snippet(app=app, method=method, name="test")
 
 
+@pytest.mark.parametrize("method", ["inline", "server"])
+def test_render_future_import_with_implicit_panel(method):
+    code = '''"""Field readings."""
+from __future__ import annotations
+
+def dashboard(reading: Reading):
+    return pn.pane.Markdown(f"{__doc__} {reading.value}%")
+
+class Reading:
+    value = 24
+
+dashboard(Reading())'''
+    if method == "server":
+        code += ".servable()"
+
+    with patch("panel.pane.Markdown.servable", autospec=True) as servable:
+        result = _execute_code(_make_snippet(code, method))
+
+    if method == "server":
+        servable.assert_called_once()
+        result = servable.call_args.args[0]
+    assert result.object == "Field readings. 24%"
+
+
 class TestExecuteCodeNoPreambleInjection:
     """_execute_code no longer injects pn.extension() — create_view() handles it."""
 
@@ -47,7 +71,7 @@ class TestExecuteCodeNoPreambleInjection:
         )
         captured = {}
 
-        def fake_execute(code, module_name, *, cleanup):
+        def fake_execute(code, module_name, *, cleanup, initial_globals):
             captured["code"] = code
             return {}
 

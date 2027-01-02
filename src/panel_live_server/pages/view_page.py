@@ -145,16 +145,13 @@ def _execute_code(snippet: Snippet) -> pn.viewable.Viewable | None:
     # ``.servable()`` calls to work correctly.
     module_name = f"bokeh_app_pls_snippet_{snippet.id.replace('-', '_')}"
 
-    preamble = "import panel as pn\n\npn.config.design = None\n\n"
+    # Keep setup out of the source so module docstrings and future imports stay first.
+    pn.config.design = None
+    initial_globals = {"pn": pn}
 
     if snippet.method == "inline":
-        # Extensions are loaded at the Panel session level in create_view(); no
-        # need to inject pn.extension() into the executed code here.
-        app = preamble + snippet.app
-
-        # Extract last expression
         try:
-            statements, last_expr = extract_last_expression(app)
+            statements, last_expr = extract_last_expression(snippet.app)
         except ValueError as e:
             raise ValueError(f"Failed to parse code: {e}") from e
 
@@ -162,6 +159,7 @@ def _execute_code(snippet: Snippet) -> pn.viewable.Viewable | None:
         namespace = execute_in_module(
             statements,
             module_name=module_name,
+            initial_globals=initial_globals,
             cleanup=False,  # Keep for eval
         )
 
@@ -182,11 +180,11 @@ def _execute_code(snippet: Snippet) -> pn.viewable.Viewable | None:
             return pn.pane.Markdown("*Code executed successfully (no output to display)*")
 
     else:  # panel method
-        app = preamble + snippet.app
         # Execute code that should call .servable()
         execute_in_module(
-            app,
+            snippet.app,
             module_name=module_name,
+            initial_globals=initial_globals,
             cleanup=True,  # Can cleanup immediately
         )
 
