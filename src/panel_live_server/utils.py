@@ -290,6 +290,7 @@ def execute_in_module(
     module_name: str,
     *,
     cleanup: bool = True,
+    initial_globals: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     r"""Execute Python code in a proper module namespace.
 
@@ -309,6 +310,8 @@ def execute_in_module(
         Whether to remove module from sys.modules after execution.
         Set to False if you need to keep the module registered (e.g., for
         later eval calls), but remember to clean up manually.
+    initial_globals : dict, optional
+        Names to make available before executing the code.
 
     Returns
     -------
@@ -336,6 +339,8 @@ def execute_in_module(
     """
     module = types.ModuleType(module_name)
     module.__dict__["__file__"] = f"<{module_name}>"
+    if initial_globals:
+        module.__dict__.update(initial_globals)
     sys.modules[module_name] = module
 
     try:
